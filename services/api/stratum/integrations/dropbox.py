@@ -1,0 +1,73 @@
+"""Dropbox, limited to approved client folders. Reading and writing are separate permissions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from .base import Api, Conflict, CursorExpired, OAuth, ProviderError
+
+RPC = "https://api.dropboxapi.com/2"
+CONTENT = "https://content.dropboxapi.com/2"
+OAUTH = OAuth(
+    "dropbox", "Dropbox", "https://www.dropbox.com/oauth2/authorize", "https://api.dropboxapi.com/oauth2/token",
+    {"read": ["account_info.read", "files.metadata.read", "files.content.read"],
+     "write": ["account_info.read", "files.metadata.read", "files.content.read", "files.content.write"]},
+    {"token_access_type": "offline"},
+    {"files_read": "files.content.read", "files_write": "files.content.write"},
+)  # fmt: skip
+
+
+def identity(api: Api) -> str:
+    return api.request("POST", f"{RPC}/users/get_current_account").json()["email"].lower()
+
+
+def changes(api: Api, folder: str, cursor: str | None) -> tuple[list[dict[str, Any]], str]:
+    out: list[dict[str, Any]] = []
+    if cursor:
+        try:
+            data = api.post(f"{RPC}/files/list_folder/continue", {"cursor": cursor})
+        except Conflict as exc:  # Dropbox reports an expired cursor as 409 "reset".
+            raise CursorExpired("Dropbox asked for a fresh folder listing") from exc
+    else:
+        data = api.post(f"{RPC}/files/list_folder", {"path": folder, "recursive": True, "include_deleted": False, "limit": 500})
+    while True:
+        out += data["entries"]
+        if not data["has_more"]:
+            return out, data["cursor"]
+        data = api.post(f"{RPC}/files/list_folder/continue", {"cursor": data["cursor"]})
+
+
+def _arg(value: dict[str, Any]) -> str:
+    return json.dumps(value)  # ensure_ascii keeps the header valid
+
+
+def download(api: Api, rev: str) -> bytes:
+    return api.request("POST", f"{CONTENT}/files/download", headers={"Dropbox-API-Arg": _arg({"path": f"rev:{rev}"})}, timeout=300).content
+
+
+def metadata(api: Api, path: str) -> dict[str, Any] | None:
+    try:
+        return api.post(f"{RPC}/files/get_metadata", {"path": path})
+    except Conflict:
+        return None
+
+
+def upload(api: Api, path: str, data: bytes, rev: str | None) -> dict[str, Any]:
+    """Create a file, or update exactly revision ``rev``. Never overwrites something else."""
+    mode: Any = {".tag": "update", "update": rev} if rev else "add"
+    headers = {
+        "Dropbox-API-Arg": _arg({"path": path, "mode": mode, "autorename": False, "strict_conflict": True, "mute": True}),
+        "Content-Type": "application/octet-stream",
+    }
+    if len(data) > 150 * 1024 * 1024:
+        raise ProviderError("Files over 150 MB cannot be published")
+    return api.request("POST", f"{CONTENT}/files/upload", headers=headers, content=data, mutating=True, timeout=300).json()
+
+
+def content_hash(data: bytes) -> str:
+    """Dropbox's own hash: SHA-256 over the SHA-256 of each 4 MiB block."""
+    size = 4 * 1024 * 1024
+    return hashlib.sha256(b"".join(hashlib.sha256(data[i : i + size]).digest() for i in range(0, len(data), size))).hexdigest()
+

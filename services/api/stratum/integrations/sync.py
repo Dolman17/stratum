@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import email.utils
+import hashlib
+import uuid
+from datetime import UTC, datetime
+from email import policy
+from email.parser import BytesParser
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import models as m
+from ..converter.core import html_text
+from ..errors import ApiError
+from ..events import emit
+from ..jobs import Permanent, Retry, enqueue, heartbeat, job
+from ..services import ingestion
+from . import dropbox, google, matching, microsoft
+from .base import Api, AuthExpired, CursorExpired, Forbidden, NotFound, OAuth, ProviderError, Temporary, require
+
+FIRST_DAYS, RESYNC_DAYS, LIMIT = 60, 30, 1000
+
+
+def oauth_for(provider: str) -> OAuth:
+    return {"google": google.OAUTH, "dropbox": dropbox.OAUTH, "microsoft": microsoft.oauth()}[provider]
+
+
+def api_for(db: Session, account: m.IntegrationAccount) -> Api:
+    return Api(db, oauth_for(account.provider), account)
+
+
+def cursor_row(db: Session, account: m.IntegrationAccount, stream: str) -> m.SyncCursor:
+    row = db.scalar(select(m.SyncCursor).where(m.SyncCursor.account_id == account.id, m.SyncCursor.stream == stream))
+    if row is None:
+        row = m.SyncCursor(account_id=account.id, stream=stream)
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _account(db: Session, row: m.Job) -> m.IntegrationAccount | None:
+    account = db.get(m.IntegrationAccount, uuid.UUID(row.payload["account_id"]))
+    return account if account and account.status in ("connected", "error") and account.archived_at is None else None
+
+
+def run_stream(db: Session, row: m.Job, account: m.IntegrationAccount, stream: str, work: Any) -> dict[str, Any]:
+    """Record the run, and translate provider errors into retry, reconnect or stop."""
+    run = m.SyncRun(account_id=account.id, stream=stream)
+    db.add(run)
+    db.commit()
+    run_id, account_id = run.id, account.id
+    try:
+        stats = work()
+        run.status, run.stats, run.finished_at = "succeeded", stats, m.now()
+        account.status, account.last_success_at, account.last_error = "connected", m.now(), None
+        emit(db, "sync", {"provider": account.provider, "stream": stream, "status": "succeeded"})
+        db.commit()
+        return stats
+    except (ProviderError, ApiError) as exc:
+        db.rollback()
+        run = db.get(m.SyncRun, run_id, populate_existing=True)  # type: ignore[assignment]
+        fresh = db.get(m.IntegrationAccount, account_id, populate_existing=True)
+        assert run is not None and fresh is not None
+        run.status, run.error, run.finished_at = "failed", str(exc)[:500], m.now()
+        fresh.last_error = str(exc)[:500]
+        fresh.status = "expired" if isinstance(exc, AuthExpired) else "error"
+        emit(db, "sync", {"provider": fresh.provider, "stream": stream, "status": "failed"})
+        db.commit()
+        if isinstance(exc, Temporary):
+            raise Retry(str(exc), exc.after) from exc
+        raise Permanent(str(exc)) from exc
+
+
+# --- Gmail ------------------------------------------------------------------------------------------------------
+def _addresses(msg: Any, *names: str) -> list[str]:
+    values = [str(v) for n in names for v in msg.get_all(n, [])]
+    return [a.lower() for _, a in email.utils.getaddresses(values) if a]
+
+
+def store_message(db: Session, account: m.IntegrationAccount, item: dict[str, Any]) -> bool:
+    """Save one message as an immutable source. Returns False if it was already stored."""
+    thread = db.scalar(select(m.Email).where(m.Email.account_id == account.id, m.Email.external_thread_id == item["thread_id"]).with_for_update())
+    if thread and db.scalar(select(m.EmailMessage.id).where(m.EmailMessage.email_id == thread.id, m.EmailMessage.external_id == item["id"])):
+        return False
+    msg = BytesParser(policy=policy.default).parsebytes(item["raw"])
+    at = datetime.fromtimestamp(item["internal_date"], UTC)
+    sender, to, cc = _addresses(msg, "from"), _addresses(msg, "to"), _addresses(msg, "cc")
+    subject, rfc_id = str(msg["subject"] or "(no subject)")[:1000], str(msg["message-id"] or "").strip()[:500] or None
+    outbound = account.external_account in sender
+    if thread is None:
+        thread = m.Email(account_id=account.id, external_thread_id=item["thread_id"], subject=subject, channel="gmail", last_message_at=at)
+        db.add(thread)
+        thread.match_candidates = matching.candidates(db, sender + to + cc)
+        thread.match_status, client_id = matching.decide(thread.match_candidates)
+        thread.client_id = client_id
+        db.flush()
+        if rfc_id:
+            twin = db.scalar(select(m.EmailMessage.email_id).where(m.EmailMessage.rfc_message_id == rfc_id, m.EmailMessage.email_id != thread.id).limit(1))
+            thread.duplicate_of_id = twin
+    elif not outbound and thread.status in ("sent", "closed"):
+        thread.status = "new"  # A reply reopens the thread.
+    thread.participants = sorted(set(thread.participants) | set(sender + to + cc))
+    thread.last_message_at = max(thread.last_message_at, at)
+    body_part = msg.get_body(preferencelist=("plain", "html"))
+    body = ""
+    if body_part is not None:
+        try:
+            body = body_part.get_content()
+        except (LookupError, UnicodeError):
+            body = body_part.get_payload(decode=True).decode("latin-1")  # type: ignore[union-attr]
+        if body_part.get_content_type() == "text/html":
+            body = html_text(body)
+    source, version = ingestion.add_source(
+        db, ingestion.bytes_io(item["raw"]), f"{item['id']}.eml", title=subject[:500], provider="gmail", external_id=f"gmail:{account.id}:{item['id']}",
+        kind="email", client_id=thread.client_id, mime="message/rfc822",
+    )  # fmt: skip
+    row = m.EmailMessage(
+        email_id=thread.id, client_id=thread.client_id, external_id=item["id"], rfc_message_id=rfc_id, direction="outbound" if outbound else "inbound",
+        sender=(sender or [""])[0][:500], recipients=to, cc=cc, received_at=at, body_text=body.replace("\x00", "")[:500_000], source_version_id=version.id,
+    )  # fmt: skip
+    db.add(row)
+    db.flush()
+    for n, part in enumerate(msg.iter_attachments()):
+        data = part.get_payload(decode=True)
+        if not isinstance(data, bytes) or not data:
+            continue
+        name = ingestion.safe_name(part.get_filename() or f"attachment-{n + 1}")
+        attached = None
+        try:
+            _, attached = ingestion.add_source(
+                db, ingestion.bytes_io(data), name, provider="gmail", external_id=f"gmail:{account.id}:{item['id']}:{n}", kind="attachment",
+                client_id=thread.client_id, derived_from=version.id,
+            )  # fmt: skip
+        except ApiError as exc:
+            if exc.status != 422:
+                raise  # An unsupported type is listed without a file. It is still inside the stored original email.
+        db.add(m.Attachment(message_id=row.id, client_id=thread.client_id, filename=name, mime=part.get_content_type()[:200], size=len(data),
+                            sha256=hashlib.sha256(data).hexdigest(), source_version_id=attached.id if attached else None))  # fmt: skip
+    emit(db, "intake", {"id": str(thread.id)}, thread.client_id)
+    return True
+
+
+@job("sync.gmail", "ingestion")
+def sync_gmail(db: Session, row: m.Job) -> dict[str, Any]:
+    account = _account(db, row)
+    if account is None:
+        return {"skipped": "not connected"}
+
+    def work() -> dict[str, Any]:
+        require(account, "mail_read", "read mail")
+        api, position = api_for(db, account), cursor_row(db, account, "gmail")
+        labels = account.config.get("labels", [])
+        recovered = False
+        if position.cursor:
+            try:
+                ids, latest = google.changes(api, position.cursor, labels)
+            except CursorExpired:
+                ids, latest = google.message_ids(api, RESYNC_DAYS, labels, LIMIT)
+                recovered = True
+        else:
+            ids, latest = google.message_ids(api, FIRST_DAYS, labels, LIMIT)
+        added = 0
+        for n, mid in enumerate(reversed(ids)):
+            if db.scalar(select(m.EmailMessage.id).join(m.Email).where(m.Email.account_id == account.id, m.EmailMessage.external_id == mid)):
+                continue
+            try:
+                added += store_message(db, account, google.raw_message(api, mid))
+            except NotFound:
+                continue  # Deleted between listing and reading.
+            db.commit()
+            if n % 10 == 0:
+                heartbeat(db, row)
+        position.cursor = latest  # Moves only after every message is stored.
+        return {"seen": len(ids), "added": added, "recovered_cursor": recovered, "limited": len(ids) >= LIMIT}
+
+    return run_stream(db, row, account, "gmail", work)
+
+
+# --- Calendar ---------------------------------------------------------------------------------------------------
+@job("sync.calendar", "ingestion")
+def sync_calendar(db: Session, row: m.Job) -> dict[str, Any]:
+    account = _account(db, row)
+    if account is None:
+        return {"skipped": "not connected"}
+
+    def work() -> dict[str, Any]:
+        require(account, "calendar_read", "read calendar")
+        api, position = api_for(db, account), cursor_row(db, account, "calendar")
+        try:
+            items, latest = google.events(api, position.cursor, m.now())
+        except CursorExpired:
+            items, latest = google.events(api, None, m.now())
+        count = 0
+        for item in items:
+            event = db.scalar(select(m.CalendarEvent).where(m.CalendarEvent.account_id == account.id, m.CalendarEvent.external_id == item["external_id"]))
+            if event is None:
+                if "starts_at" not in item:
+                    continue
+                event = m.CalendarEvent(account_id=account.id, **item)
+                status, client_id = matching.decide(matching.candidates(db, [*item["attendees"], item["organiser"] or ""]))
+                event.client_id = client_id if status == "confirmed" else None
+                db.add(event)
+            else:
+                for key, value in item.items():
+                    setattr(event, key, value)
+            db.flush()
+            meeting = db.scalar(select(m.Meeting).where(m.Meeting.calendar_event_id == event.id))
+            if meeting and meeting.status in ("planned", "prepared"):
+                meeting.starts_at, meeting.ends_at, meeting.title, meeting.join_url = event.starts_at, event.ends_at, event.title, event.join_url
+                if event.status == "cancelled":
+                    meeting.status = "cancelled"
+            count += 1
+        if latest:
+            position.cursor = latest
+        emit(db, "calendar", {"changed": count})
+        return {"changed": count}
+
+    return run_stream(db, row, account, "calendar", work)
+
+
+# --- Dropbox ----------------------------------------------------------------------------------------------------
+def inside(path: str, root: str) -> bool:
+    return path.lower().startswith(root.lower().rstrip("/") + "/")
+
+
+@job("sync.dropbox", "ingestion")
+def sync_dropbox(db: Session, row: m.Job) -> dict[str, Any]:
+    account = _account(db, row)
+    if account is None:
+        return {"skipped": "not connected"}
+    totals: dict[str, Any] = {}
+    for root in db.scalars(select(m.ClientFolderRoot).where(m.ClientFolderRoot.archived_at.is_(None))).all():
+        totals[str(root.id)] = run_stream(db, row, account, f"dropbox:{root.id}", lambda r=root: _sync_root(db, row, account, r))
+    return totals
+
+
+def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.ClientFolderRoot) -> dict[str, Any]:
+    require(account, "files_read", "read files")
+    api, position = api_for(db, account), cursor_row(db, account, f"dropbox:{root.id}")
+    fresh = position.cursor is None
+    try:
+        entries, latest = dropbox.changes(api, root.path, position.cursor)
+    except CursorExpired:
+        entries, latest = dropbox.changes(api, root.path, None)
+        fresh = True
+    stats = {"added": 0, "updated": 0, "moved": 0, "deleted": 0, "skipped": 0}
+    seen: set[str] = set()
+    # Deletions come first, so a move (delete plus add with the same file ID) ends as active.
+    for e in sorted(entries, key=lambda x: x[".tag"] != "deleted"):
+        path = e["path_display"]
+        if not inside(path, root.path):
+            stats["skipped"] += 1
+            continue
+        if e[".tag"] == "deleted":
+            for gone in db.scalars(select(m.Source).where(m.Source.provider == "dropbox", m.Source.client_id == root.client_id, m.Source.state == "active", (m.Source.path.ilike(path.replace("%", "\\%").replace("_", "\\_"))) | (m.Source.path.ilike(path.replace("%", "\\%").replace("_", "\\_") + "/%")))):
+                gone.state = "deleted_at_origin"  # The preserved copy stays, subject to retention.
+                stats["deleted"] += 1
+            continue
+        if e[".tag"] != "file":
+            continue
+        source: m.Source | None
+        external = f"dropbox:{e['id']}"
+        seen.add(external)
+        source = db.scalar(select(m.Source).where(m.Source.provider == "dropbox", m.Source.external_id == external))
+        if source and source.client_id != root.client_id:
+            stats["skipped"] += 1  # Moved between client folders at Dropbox: evidence never changes client by itself.
+            continue
+        if source and source.path != path:
+            source.path, source.title = path, e["name"]
+            stats["moved"] += 1
+        if source and source.state != "active":
+            source.state = "active"
+        if source and db.scalar(select(m.SourceVersion.id).where(m.SourceVersion.source_id == source.id, m.SourceVersion.revision == e["rev"])):
+            continue
+        if not e.get("is_downloadable", True) or e["size"] > ingestion.get_settings().max_upload_bytes or e["size"] == 0:
+            stats["skipped"] += 1
+            continue
+        data = dropbox.download(api, e["rev"])
+        try:
+            if source is None:
+                ingestion.add_source(db, ingestion.bytes_io(data), e["name"], provider="dropbox", external_id=external, client_id=root.client_id, path=path, revision=e["rev"])
+                stats["added"] += 1
+            else:
+                _, created = ingestion.add_version(db, source, ingestion.bytes_io(data), e["name"], revision=e["rev"])
+                stats["updated"] += created
+        except ApiError as exc:
+            if exc.status != 422:
+                raise
+            db.rollback()
+            stats["skipped"] += 1
+            position = cursor_row(db, account, f"dropbox:{root.id}")
+            continue
+        db.commit()
+        heartbeat(db, row)
+    if fresh:  # A full listing also shows what is missing.
+        for source in db.scalars(select(m.Source).where(m.Source.provider == "dropbox", m.Source.client_id == root.client_id, m.Source.state == "active")):
+            if source.path and inside(source.path, root.path) and source.external_id not in seen:
+                source.state = "missing"
+                stats["deleted"] += 1
+    position.cursor = latest
+    return stats
+
+
+# --- Teams transcripts ------------------------------------------------------------------------------------------
+@job("sync.teams", "ingestion")
+def sync_teams(db: Session, row: m.Job) -> dict[str, Any]:
+    """Ask for transcripts of finished Teams meetings. Refusal is normal for guests and is shown on the meeting."""
+    from ..services import meetings
+
+    account = _account(db, row)
+    if account is None:
+        return {"skipped": "not connected"}
+
+    def work() -> dict[str, Any]:
+        require(account, "transcripts_read", "read transcripts")
+        api, stats = api_for(db, account), {"imported": 0, "denied": 0, "missing": 0}
+        due = db.scalars(select(m.Meeting).where(
+            m.Meeting.join_url.like("https://teams.%"), m.Meeting.ends_at < m.now(), m.Meeting.status != "cancelled",
+            m.Meeting.transcript_state.in_(("none", "awaiting_provider")), m.Meeting.archived_at.is_(None),
+        )).all()  # fmt: skip
+        for meeting in due:
+            try:
+                external = microsoft.find_meeting(api, meeting.join_url or "")
+                found = microsoft.transcripts(api, external) if external else []
+                if external is None:
+                    meeting.transcript_state = "provider_denied"
+                    stats["denied"] += 1
+                elif not found:
+                    late = meeting.ends_at and (m.now() - meeting.ends_at).total_seconds() > 48 * 3600
+                    meeting.transcript_state = "provider_missing" if late else "awaiting_provider"
+                    stats["missing"] += 1
+                for t in found:
+                    data = microsoft.transcript_vtt(api, external or "", t["id"])
+                    if meetings.import_transcript(db, meeting, f"teams-{t['id'][:40]}.vtt", data, origin="microsoft", external_id=f"teams:{t['id']}"):
+                        stats["imported"] += 1
+            except (Forbidden, NotFound):
+                meeting.transcript_state = "provider_denied"
+                stats["denied"] += 1
+            emit(db, "meeting", {"id": str(meeting.id), "transcript": meeting.transcript_state}, meeting.client_id, meeting.matter_id)
+            db.commit()
+        return stats
+
+    return run_stream(db, row, account, "teams", work)
+
+
+STREAMS = {"google": ["sync.gmail", "sync.calendar"], "dropbox": ["sync.dropbox"], "microsoft": ["sync.teams"]}
+CAPABILITY = {"sync.gmail": "mail_read", "sync.calendar": "calendar_read", "sync.dropbox": "files_read", "sync.teams": "transcripts_read"}
+
+
+def start(db: Session, account: m.IntegrationAccount, only: str | None = None, priority: str = "routine") -> list[m.Job]:
+    out = []
+    for kind in STREAMS[account.provider]:
+        if (only and kind != only) or not account.capabilities.get(CAPABILITY[kind]):
+            continue
+        waiting = db.scalar(select(m.Job).where(m.Job.kind == kind, m.Job.status.in_(("queued", "running")), m.Job.payload["account_id"].astext == str(account.id)).limit(1))
+        out.append(waiting or enqueue(db, kind, {"account_id": str(account.id)}, priority=priority))
+    return out
