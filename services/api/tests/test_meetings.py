@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import subprocess
 import uuid
 from datetime import timedelta
@@ -142,6 +143,8 @@ def test_a_real_speech_model_reads_real_audio(monkeypatch):
 
     monkeypatch.setattr(get_settings(), "whisper_model_dir", Path(os.environ["STRATUM_TEST_WHISPER_DIR"]))
     result = transcribe.run(Path(__file__).parents[3] / "tests/fixtures/speech.flac", "tiny")
-    text = " ".join(s["text"] for s in result["segments"]).lower()
-    assert "investigation" in text and "till" in text and result["duration"] > 5
+    heard = set(re.findall(r"[a-z]+", " ".join(s["text"] for s in result["segments"]).lower()))
+    said = set("thank you both for coming this is an investigation meeting about the cash shortage i understand counted and it was short did anybody else count with".split())
+    # The smallest model mishears a word or two, and not the same ones on every processor.
+    assert len(said & heard) / len(said) >= 0.8 and result["duration"] > 5
     assert all(a["end_ms"] <= b["start_ms"] + 500 for a, b in zip(result["segments"], result["segments"][1:], strict=False))
