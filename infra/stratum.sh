@@ -38,7 +38,8 @@ check() {
 }
 
 random() { head -c 32 /dev/urandom | base64 | tr -d '=+/\n'; }
-secret() { if [ ! -s "infra/secrets/$1" ]; then printf '%s' "$2" >"infra/secrets/$1"; say "  made infra/secrets/$1"; fi; chmod 0444 "infra/secrets/$1"; }
+# Readable inside the containers, and editable by you. The folder itself is closed to everyone else.
+secret() { if [ ! -s "infra/secrets/$1" ]; then printf '%s' "$2" >"infra/secrets/$1"; say "  made infra/secrets/$1"; fi; chmod 0644 "infra/secrets/$1"; }
 
 setup() {
   [ "$(id -u)" != 0 ] || [ "${STRATUM_ALLOW_ROOT:-}" = 1 ] || fail "run this as your normal user, who must be in the docker group"
@@ -59,7 +60,7 @@ setup() {
     secret master_key "$(head -c 32 /dev/urandom | base64)"
     say "  IMPORTANT: copy infra/secrets/master_key to a safe place away from this server now. Without it, no backup can be opened."
   fi
-  for f in retired_keys google_client_secret dropbox_client_secret microsoft_client_secret anthropic_api_key openai_api_key; do [ -e "infra/secrets/$f" ] || : >"infra/secrets/$f"; chmod 0444 "infra/secrets/$f"; done
+  for f in retired_keys google_client_secret dropbox_client_secret microsoft_client_secret anthropic_api_key openai_api_key; do [ -e "infra/secrets/$f" ] || : >"infra/secrets/$f"; chmod 0644 "infra/secrets/$f"; done
   local d; for d in "$(setting STRATUM_BACKUP_PATH)" "$(setting STRATUM_OFFHOST_PATH)" "$(setting STRATUM_WHISPER_PATH)"; do mkdir -p "$d"; done
   if [ "$(id -u)" = 0 ]; then chown "$(setting STRATUM_UID):$(setting STRATUM_GID)" "$(setting STRATUM_BACKUP_PATH)" "$(setting STRATUM_OFFHOST_PATH)" "$(setting STRATUM_WHISPER_PATH)"; fi
   dc config -q && say "Settings are valid. Next: infra/stratum.sh up"

@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, File, Header, Query, Request, UploadFile
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
+from starlette.requests import ClientDisconnect
 
 from .. import models as m
 from .. import storage
@@ -188,10 +189,13 @@ async def chunk(id: uuid.UUID, sequence: int, request: Request, ctx: Context, x_
     limit, data = get_settings().recording_chunk_bytes, bytearray()
     if not 0 <= sequence < 100_000:
         raise invalid("The chunk number is out of range", sequence="Out of range")
-    async for block in request.stream():
-        data += block
-        if len(data) > limit:
-            raise ApiError(422, "too_large", "The chunk is too large")
+    try:
+        async for block in request.stream():
+            data += block
+            if len(data) > limit:
+                raise ApiError(422, "too_large", "The chunk is too large")
+    except ClientDisconnect as exc:  # Normal when a connection drops. Nothing was saved, and the app sends this part again.
+        raise ApiError(400, "interrupted", "The upload was interrupted. Send this part again") from exc
 
     def save() -> None:
         meetings.put_chunk(ctx, ctx.get(m.Recording, id, lock=True), sequence, bytes(data), x_chunk_sha256)
