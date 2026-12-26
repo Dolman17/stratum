@@ -21,7 +21,7 @@ Every module in the specification is built. What remains needs things that the b
 | 7 Settlement and legal | TESTED; legislation.gov.uk checked live | 021c28e | services/{settlement,legal}.py | You enter and verify statutory rates. Other legal sites not reached |
 | 8 Time, reports, CPD, My Day, schedules | TESTED | c0d1907 | services/{timekeeping,reports,schedule}.py | |
 | 9 Security, retention, backups, accessibility, installer | TESTED; Windows installer cross-built, unsigned, never run | c03508a, ebaf78f, 27d2f95 | services/ops.py, infra, apps/desktop | Signing certificate; Windows run |
-| 10 Regression, guides, synthetic demo | TESTED | bab9370 and the last commit | tests, docs, services/demo.py | Governance sign-off |
+| 10 Regression, guides, synthetic demo | TESTED | bab9370 and the last two commits | tests, docs, services/demo.py | Governance sign-off |
 
 Stages 2 to 9 were committed by subject from one tested tree. The full suite needs the later commits, so an earlier commit does not run alone.
 
