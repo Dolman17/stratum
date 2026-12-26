@@ -75,6 +75,12 @@ def _allowed(client: httpx.Client, host: str, url: str) -> bool:
     return _robots[host].can_fetch(AGENT, url)
 
 
+def _delay(url: str) -> float:
+    """The wait that the site asks for. Doubled, because two workers can run at once."""
+    parser = _robots.get(httpx.URL(url).host)
+    return 2 * max(PAUSE, float((parser.crawl_delay(AGENT) if parser else None) or 0))
+
+
 def fetch(url: str, resolve: bool = True) -> tuple[bytes, str]:
     """Only the address is sent. No question, client name or case detail ever leaves the machine."""
     try:
@@ -111,28 +117,106 @@ def _local(tag: Any) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
+LABELS = {"section": "s.", "regulation": "reg.", "article": "art.", "rule": "r.", "paragraph": "para."}
+
+
+def _words(e: Any) -> str:
+    return " ".join("".join(e.itertext()).split())
+
+
+def _label(identifier: str, number: str, heading: str) -> str:
+    """section-98 is s. 98; schedule-1-paragraph-4 is Sch. 1 para. 4."""
+    parts = identifier.split("-")
+    kind = next((LABELS[x] for x in reversed(parts) if x in LABELS), "s.")
+    schedule = f"Sch. {parts[1]} " if parts[0] == "schedule" and len(parts) > 2 else ""
+    return f"{schedule}{kind} {number} {heading.strip(' .')}".strip()
+
+
+def _provision(e: Any) -> str:
+    """The words of one provision. Its own heading and number are left to the label; the numbers inside it keep their brackets."""
+    out: list[str] = []
+
+    def walk(node: Any, top: bool) -> None:
+        for child in node:
+            kind = _local(child.tag)
+            if kind in ("Title", "Pnumber") and top:
+                continue
+            if kind == "Pnumber":
+                out.append(f"\n({_words(child).strip('()')})")
+            elif kind == "Text" or not len(child):
+                out.append(_words(child))
+            elif kind:
+                walk(child, top and kind in ("P1", "P1group"))
+
+    walk(e, True)
+    return "\n".join(line.strip() for line in " ".join(x for x in out if x).split("\n") if line.strip())
+
+
+def _pending(root: Any, shown: list[str]) -> str | None:
+    """Changes that are made but not yet in the text. The site lists them for the whole Act, so pick out those that touch these provisions."""
+    here = wider = 0
+    for effect in root.iter():
+        if _local(effect.tag) != "UnappliedEffect" or effect.get("RequiresApplied") == "false":
+            continue
+        target = next((c for c in effect if _local(c.tag) == "AffectedProvisions"), None)
+        refs = [r.get("FoundRef") or r.get("Ref") or "" for r in target.iter() if _local(r.tag) == "Section"] if target is not None else []
+        ranged = target is None or any(_local(r.tag) == "SectionRange" for r in target.iter())
+        if any(ref == x or ref.startswith(f"{x}-") for ref in refs for x in shown):
+            here += 1
+        elif not refs or ranged:
+            wider += 1
+    notes = []
+    if here:
+        notes.append(f"legislation.gov.uk lists {here} change(s) to this text that it has not yet applied")
+    if wider:
+        notes.append(f"{wider} change(s) to the whole instrument or a range of provisions may also affect it")
+    return ". ".join(notes) or None
+
+
 def parse_legislation(data: bytes) -> dict[str, Any]:
     root = ElementTree.fromstring(data)
+    parent = {child: e for e in root.iter() for child in e}
+
+    def inherited(e: Any, name: str) -> str | None:
+        """A date or status on the nearest level. The date on the Act itself changes whenever any part of it does."""
+        while e is not None and e is not root:
+            if e.get(name):
+                return str(e.get(name))
+            e = parent.get(e)
+        return None
+
     sections: list[dict[str, str]] = []
-
-    def words(e: Any) -> str:
-        return " ".join(" ".join(e.itertext()).split())
-
-    grouped = {id(p) for g in root.iter() if _local(g.tag) == "P1group" for p in g.iter() if _local(p.tag) == "P1"}
+    shown: list[str] = []
+    starts: list[str] = []
+    ends: list[str] = []
+    prospective = 0
     for e in root.iter():
-        kind = _local(e.tag)
-        if kind == "P1group" or (kind == "P1" and id(e) not in grouped):
-            number = next((words(c) for c in e.iter() if _local(c.tag) == "Pnumber"), "")
-            heading = next((words(c) for c in e if _local(c.tag) == "Title"), "")
-            sections.append({"section": f"s. {number} {heading}".strip(), "text": words(e)})
-    title = next((words(e) for e in root.iter() if _local(e.tag) == "title"), "")
-    start = root.get("RestrictStartDate")
-    end = root.get("RestrictEndDate")
-    pending = [words(e) for e in root.iter() if _local(e.tag) == "UnappliedEffect"] or [e.get("Type", "change") for e in root.iter() if _local(e.tag) == "UnappliedEffect"]
-    note = f"legislation.gov.uk lists {len(pending)} change(s) not yet applied to this text" if pending else None
+        if _local(e.tag) != "P1":
+            continue
+        above = parent.get(e)
+        group = above if above is not None and _local(above.tag) == "P1group" else None
+        number = next((_words(c) for c in e if _local(c.tag) == "Pnumber"), "")
+        heading = next((_words(c) for c in group if _local(c.tag) == "Title"), "") if group is not None else ""
+        identifier = e.get("id", "")
+        sections.append({"section": _label(identifier, number, heading), "text": _provision(e)})
+        shown.append(identifier)
+        starts += [x] if (x := inherited(e, "RestrictStartDate")) else []
+        ends += [x] if (x := inherited(e, "RestrictEndDate")) else []
+        prospective += (inherited(e, "Status") or "").lower() == "prospective"
+    if not sections:
+        body = next((e for e in root.iter() if _local(e.tag) in ("Body", "Schedules")), root)
+        sections = [{"section": "", "text": _words(body)}]
+        starts += [x] if (x := root.get("RestrictStartDate")) else []
+        ends += [x] if (x := root.get("RestrictEndDate")) else []
+    title = next((_words(e) for e in root.iter() if _local(e.tag) == "title"), "")
+    notes = [f"{prospective} of these provisions are not yet in force"] if prospective else []
+    if note := _pending(root, [x for x in shown if x]):
+        notes.append(note)
     return {
-        "title": title, "sections": sections or [{"section": "", "text": words(root)}],
-        "effective_from": date.fromisoformat(start) if start else None, "effective_to": date.fromisoformat(end) if end else None, "note": note,
+        "title": title, "sections": sections,
+        # This exact wording applies from the newest change in it until the day before the next one.
+        "effective_from": date.fromisoformat(max(starts)) if starts else None,
+        "effective_to": date.fromisoformat(min(ends)) - timedelta(days=1) if ends else None, "note": ". ".join(notes) or None,
     }  # fmt: skip
 
 
@@ -266,7 +350,8 @@ def refresh(db: Session, row: m.Job) -> dict[str, Any]:
         db.commit()
         raise (Permanent if final else Retry)(str(exc)) from exc
     version, changed = add_version(db, source, parsed, "fetched")
-    time.sleep(PAUSE if row.payload.get("batch") else 0)
+    if row.payload.get("batch"):
+        time.sleep(_delay(source.url))
     return {"changed": changed, "version": version.number}
 
 

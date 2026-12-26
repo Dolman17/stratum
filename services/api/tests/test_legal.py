@@ -9,9 +9,9 @@ import pytest
 from stratum import models as m
 from stratum.services import legal
 
-XML = """<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation" xmlns:dc="http://purl.org/dc/elements/1.1/" RestrictStartDate="{start}">
+XML = """<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation" xmlns:dc="http://purl.org/dc/elements/1.1/" RestrictStartDate="2026-10-30">
 <Metadata xmlns="http://www.legislation.gov.uk/namespaces/metadata"><dc:title>Synthetic Rights Act</dc:title></Metadata>
-<Body><P1group><Title>Right to be heard</Title><P1 id="section-10"><Pnumber>10</Pnumber><P1para><Text>{text}</Text></P1para></P1></P1group></Body></Legislation>"""
+<Body><P1group RestrictStartDate="{start}"><Title>Right to be heard</Title><P1 id="section-10"><Pnumber>10</Pnumber><P1para><Text>{text}</Text></P1para></P1></P1group></Body></Legislation>"""
 
 
 @pytest.fixture
@@ -131,3 +131,27 @@ def test_advice_cites_real_sources_only(owner, act, world, work):
     row = owner.patch(f"/advice/{row['id']}", {"citations": [{"source_version_id": v["id"], "quote": "gives four weeks notice"}]}, row["version"])
     done = owner.post(f"/advice/{row['id']}/approve", {}, version=row["version"])
     assert done["status"] == "approved"
+
+
+REAL_SHAPE = b"""<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation" xmlns:u="http://www.legislation.gov.uk/namespaces/metadata"
+ xmlns:dc="http://purl.org/dc/elements/1.1/" RestrictStartDate="2026-10-30"><u:Metadata><dc:title>Synthetic Act 2020</dc:title><u:UnappliedEffects>
+<u:UnappliedEffect RequiresApplied="true"><u:AffectedProvisions><u:Section Ref="section-98-2-a" FoundRef="section-98-2">s. 98(2)(a)</u:Section></u:AffectedProvisions></u:UnappliedEffect>
+<u:UnappliedEffect RequiresApplied="true"><u:AffectedProvisions><u:Section Ref="section-9" FoundRef="section-9">s. 9</u:Section></u:AffectedProvisions></u:UnappliedEffect>
+<u:UnappliedEffect RequiresApplied="true"><u:AffectedProvisions>Act</u:AffectedProvisions></u:UnappliedEffect></u:UnappliedEffects></u:Metadata>
+<Body RestrictStartDate="2026-10-30"><P1group RestrictStartDate="2014-01-31" RestrictEndDate="2026-04-06"><Title> General.</Title><P1 id="section-98"><Pnumber>98</Pnumber><P1para>
+<P2 id="section-98-1"><Pnumber>1</Pnumber><P2para><Text>It is for the <Addition>employer</Addition> to show the reason.</Text>
+<P3 id="section-98-1-a"><Pnumber>a</Pnumber><P3para><Text>the first reason</Text></P3para></P3></P2para></P2></P1para></P1></P1group></Body></Legislation>"""
+
+
+def test_official_xml_uses_the_dates_and_changes_of_the_provision_not_the_act():
+    parsed = legal.parse_legislation(REAL_SHAPE)
+    assert parsed["sections"] == [{"section": "s. 98 General", "text": "(1) It is for the employer to show the reason.\n(a) the first reason"}]
+    assert (str(parsed["effective_from"]), str(parsed["effective_to"])) == ("2014-01-31", "2026-04-05")
+    assert parsed["note"] == "legislation.gov.uk lists 1 change(s) to this text that it has not yet applied. 1 change(s) to the whole instrument or a range of provisions may also affect it"
+
+
+def test_official_xml_labels_regulations_and_warns_about_law_not_in_force():
+    xml = REAL_SHAPE.replace(b'id="section-98"', b'id="regulation-98"').replace(b'<P1group ', b'<P1group Status="Prospective" ')
+    parsed = legal.parse_legislation(xml)
+    assert parsed["sections"][0]["section"] == "reg. 98 General" and parsed["note"].startswith("1 of these provisions are not yet in force")
+    assert legal._label("schedule-1-paragraph-4", "4", "") == "Sch. 1 para. 4"

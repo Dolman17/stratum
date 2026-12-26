@@ -74,7 +74,7 @@ infra/stratum.sh models small qwen2.5:7b
 In Settings, AI, read and accept each model's licence, then run its benchmark. A model is used only after both. Live transcription stays off until a benchmark on this computer shows that it keeps up. Record the results in [BENCHMARKS.md](BENCHMARKS.md).
 
 ### Use the Ollama that you already have
-In `.env`, set `COMPOSE_PROFILES=` (empty) and `STRATUM_OLLAMA_URL=http://host.docker.internal:11434`. Ollama must listen on Docker's bridge address as well as `127.0.0.1`. Stratum takes turns only with itself: when another program is using the graphics card, Stratum notices and waits.
+In `.env`, set `COMPOSE_PROFILES=` (empty) and `STRATUM_OLLAMA_URL=http://host.docker.internal:11434`. Ollama must listen on Docker's bridge address as well as `127.0.0.1`. Set `OLLAMA_NO_CLOUD=1` for it too. Stratum refuses models that run on ollama.com, but this setting also stops Ollama from contacting that site. Stratum takes turns only with itself: when another program is using the graphics card, Stratum notices and waits.
 
 ### The GTX 1080
 1. Keep NVIDIA driver branch 580 or older. Later branches have dropped this card. Hold the package so that an update cannot replace it.

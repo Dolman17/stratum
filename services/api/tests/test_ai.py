@@ -287,3 +287,29 @@ def test_accepted_items_become_cited_records_once(owner, world, source, work, ol
     assert owner.post(f"{path}/apply", {"items": [0]})["created"] == 0
     event = owner.get(f"/chronology?matter_id={world.case_a['id']}")[0]
     assert event["source_version_id"] == source and event["event_type"] == "document" and event["verification"] == "unverified"
+
+
+def test_models_that_run_outside_the_machine_do_not_count_as_local(monkeypatch):
+    from stratum.ai import ollama
+
+    listed = [{"name": "qwen2.5:7b"}, {"name": "gpt-oss:120b-cloud"}, {"name": "glm:cloud"}, {"name": "renamed:latest", "remote_host": "https://ollama.com:443", "remote_model": "x"}]
+    monkeypatch.setattr(ollama, "_get", lambda path: {"models": listed})
+    assert [x["name"] for x in ollama.installed()] == ["qwen2.5:7b"]
+    assert not any(ollama.has_model(n) for n in ("gpt-oss:120b-cloud", "glm:cloud", "renamed"))
+
+
+def test_thread_count_is_left_to_ollama():
+    from stratum.ai import ollama
+
+    assert "num_thread" not in ollama._options(8192, True, 100)
+
+
+def test_transcript_quotes_may_carry_the_line_time_but_not_another_speaker_or_wording():
+    from stratum.ai import verify
+
+    source = {"S1": "[00:00:09] Alex: The till was short.\n[00:00:14] Sam: Nobody else counted it."}
+    quotes = ["[00:00:14] Nobody else counted it.", "Sam: Nobody else counted it.", "[00:00:14] Alex: Nobody else counted it.", "[00:00:14] Somebody else counted it.", "[00:00:14]"]
+    claims = [{"text": q, "kind": "fact", "citations": [{"ref": "S1", "quote": q}]} for q in quotes]
+    out, unsupported, _ = verify.check({"summary": "", "draft": "", "claims": claims, "items": [], "conflicts": [], "gaps": []}, source)
+    assert [c["supported"] for c in out["claims"]] == [True, True, False, False, False] and unsupported == 3
+    assert out["claims"][0]["citations"][0]["quote"] == "Nobody else counted it."

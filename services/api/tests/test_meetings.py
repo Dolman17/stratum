@@ -1,9 +1,11 @@
 """Capture, upload, transcripts and speakers (gates A05-A07). Speech recognition itself is replaced; a real-model run is recorded separately."""
 
 import hashlib
+import os
 import subprocess
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from stratum import models as m
@@ -130,3 +132,16 @@ def test_prep_pack_and_meeting_matrix(owner, meeting, work):
     pack = owner.post(f"/meetings/{meeting['id']}/prepare")
     assert pack["content"]
     assert owner.get(f"/matters/{meeting['matter_id']}/meeting-matrix")
+
+
+@pytest.mark.skipif(not os.environ.get("STRATUM_TEST_WHISPER_DIR"), reason="needs a downloaded speech model: infra/stratum.sh models tiny")
+def test_a_real_speech_model_reads_real_audio(monkeypatch):
+    """Runs the actual libraries. Without this, a change in one of them can break every transcription unnoticed."""
+    from stratum.config import get_settings
+    from stratum.services import transcribe
+
+    monkeypatch.setattr(get_settings(), "whisper_model_dir", Path(os.environ["STRATUM_TEST_WHISPER_DIR"]))
+    result = transcribe.run(Path(__file__).parents[3] / "tests/fixtures/speech.flac", "tiny")
+    text = " ".join(s["text"] for s in result["segments"]).lower()
+    assert "investigation" in text and "till" in text and result["duration"] > 5
+    assert all(a["end_ms"] <= b["start_ms"] + 500 for a, b in zip(result["segments"], result["segments"][1:], strict=False))

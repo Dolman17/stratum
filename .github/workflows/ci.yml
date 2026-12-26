@@ -25,6 +25,13 @@ jobs:
       - run: uv run --no-sync ruff check services tests
       - run: uv run --no-sync mypy services/api/stratum services/worker
       - run: uv run --no-sync bandit -q -r services/api/stratum services/worker -lll
+      - name: Download the smallest speech model, for a test with the real libraries
+        run: |
+          mkdir -p "$RUNNER_TEMP/whisper/tiny"
+          for f in config.json tokenizer.json vocabulary.txt model.bin; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/whisper/tiny/$f" "https://huggingface.co/Systran/faster-whisper-tiny/resolve/main/$f"
+          done
+          echo "STRATUM_TEST_WHISPER_DIR=$RUNNER_TEMP/whisper" >> "$GITHUB_ENV"
       - run: uv run --no-sync pytest -q -n 4
       # Known and accepted findings are listed with reasons in docs/DEPENDENCIES.md.
       - run: uv run --no-sync pip-audit --skip-editable --ignore-vuln CVE-2026-137940

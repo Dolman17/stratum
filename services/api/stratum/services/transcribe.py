@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess  # noqa: S404
 import time
 from pathlib import Path
@@ -60,14 +61,25 @@ def _load(name: str, device: str, kind: str) -> Any:
         local = s.whisper_model_dir / name if s.whisper_model_dir else None
         if not local or not (local / "model.bin").is_file():
             raise Permanent(f"The transcription model “{name}” is not installed. The operator guide explains how to add it")
-        _model = WhisperModel(str(local), device=device, compute_type=kind, cpu_threads=6, local_files_only=True)
+        _model = WhisperModel(str(local), device=device, compute_type=kind, cpu_threads=min(6, os.cpu_count() or 4), local_files_only=True)
         _key = (name, device, kind)
     return _model
 
 
+def _samples(path: Path) -> Any:
+    """16 kHz mono samples. FFmpeg decodes, because the library's own decoder breaks with newer versions of PyAV."""
+    import numpy as np
+
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
+    done = subprocess.run(command, capture_output=True, check=False, timeout=3600)  # noqa: S603
+    if done.returncode or not done.stdout:
+        raise Permanent("The audio could not be read")
+    return np.frombuffer(done.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def _recognise(path: Path, name: str, device: str, kind: str, on_progress: Any) -> dict[str, Any]:
     model = _load(name, device, kind)
-    segments, info = model.transcribe(str(path), beam_size=5, vad_filter=True, language="en", condition_on_previous_text=False)
+    segments, info = model.transcribe(_samples(path), beam_size=5, vad_filter=True, language="en", condition_on_previous_text=False)
     out = []
     for s in segments:  # Work happens here, segment by segment.
         flag = "uncertain" if s.avg_logprob < -1.0 or s.no_speech_prob > 0.6 else None

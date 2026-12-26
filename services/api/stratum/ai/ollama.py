@@ -38,8 +38,14 @@ def available() -> bool:
     return _get("/api/version") is not None
 
 
+def _remote(item: dict[str, Any]) -> bool:
+    """Ollama can also list models that run on ollama.com. Using one would send client text out, so to Stratum they do not exist."""
+    tag = str(item.get("name", "")).rpartition(":")[2]
+    return bool(item.get("remote_host") or item.get("remote_model")) or tag == "cloud" or tag.endswith("-cloud")
+
+
 def installed() -> list[dict[str, Any]]:
-    return (_get("/api/tags") or {}).get("models", [])
+    return [x for x in (_get("/api/tags") or {}).get("models", []) if not _remote(x)]
 
 
 def _same(a: str, b: str) -> bool:
@@ -79,7 +85,8 @@ def _raise(reply: httpx.Response) -> None:
 
 
 def _options(num_ctx: int | None = None, cpu: bool = False, predict: int | None = None) -> dict[str, Any]:
-    out: dict[str, Any] = {"num_thread": 6, "temperature": 0.1, "seed": 7}
+    # No num_thread: Ollama counts the physical cores itself. One thread too many made a small model over 25 times slower in testing.
+    out: dict[str, Any] = {"temperature": 0.1, "seed": 7}
     if num_ctx:
         out["num_ctx"] = num_ctx
     if predict:

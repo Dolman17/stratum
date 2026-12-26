@@ -16,6 +16,10 @@ DECISION = re.compile(
 CREDIBILITY = re.compile(r"\bcredib(?:le|ility)\b[^.\n]{0,40}(\d+\s*(?:/|out of|%)|\bscore|\brating|\bhigh\b|\blow\b)|\b(?:score|rating)\b[^.\n]{0,30}\bcredibility\b|\b(?:is|was|appears) (?:lying|a liar|dishonest)\b", re.I)
 
 
+# Models often copy the time from a transcript line but leave out the speaker label that follows it.
+LINE_TIME = re.compile(r"^\s*\[\d{1,2}:\d{2}(?::\d{2})?\]\s*")
+
+
 def validate(data: Any) -> dict[str, Any]:
     jsonschema.validate(data, SCHEMA)
     return {k: data[k] for k in SCHEMA["properties"]}
@@ -30,8 +34,9 @@ def check(output: dict[str, Any], sources: dict[str, str]) -> tuple[dict[str, An
         good = []
         for c in entry.get("citations", []):
             ref = c["ref"].strip().strip("[]")
-            if ref in sources and quote_present(c["quote"], sources[ref]):
-                good.append({"ref": ref, "quote": c["quote"].strip()})
+            words = LINE_TIME.sub("", c["quote"]).strip()  # Only the time goes. A wrong speaker or a changed word still fails.
+            if ref in sources and quote_present(words, sources[ref]):
+                good.append({"ref": ref, "quote": words})
             else:
                 rejected += 1
         return good

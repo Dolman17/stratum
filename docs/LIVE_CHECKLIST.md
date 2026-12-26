@@ -1,5 +1,5 @@
 # Live checks
-Automated tests use recorded or simulated provider answers. Nothing below has been run against a real account or the target server. Tick an item only after you have seen it work, and add the date. Use synthetic data.
+Automated tests use recorded or simulated provider answers. Nothing below has been run against a real account or the target server, except where it says so. Tick an item only after you have seen it work, and add the date. Use synthetic data.
 
 ## Server
 - [ ] `infra/stratum.sh check` on the target server: OS, disk, memory, driver, Tailscale, existing Ollama
@@ -36,6 +36,8 @@ Automated tests use recorded or simulated provider answers. Nothing below has be
 - [ ] The provider's data-use and retention terms read and recorded in Settings, Governance
 
 ## Law
+- [x] legislation.gov.uk: sections, a regulation, a chapter of 40 sections and a missing page retrieved by the app's own code from the build machine, 26 December 2026
+- [ ] GOV.UK, Acas, EHRC and National Archives case law: not reachable from the build machine
 - [ ] Each legal source retrieved from its official address, or marked as not retrieved
 - [ ] Statutory rates entered from GOV.UK and verified by you. None are supplied
 
