@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!pyproject.toml
+!uv.lock
+!apps/web
+!apps/desktop/package.json
+!packages
+!services
+!infra/caddy
+**/node_modules
+**/dist
+**/__pycache__
+**/.*_cache
+**/tests
+**/*.test.ts*

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Stratum",
+  "version": "1.0.0",
+  "identifier": "uk.stratum.desktop",
+  "build": { "frontendDist": "../../web/dist", "devUrl": "http://localhost:5173", "beforeBuildCommand": "npm run build --workspace @stratum/web" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost https://*.ts.net https://*.ts.net:* blob:",
+        "img-src": "'self' blob: data:",
+        "media-src": "blob:",
+        "frame-src": "blob:",
+        "font-src": "'self' data:",
+        "style-src": "'self' 'unsafe-inline'",
+        "script-src": "'self'",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      },
+      "devCsp": null,
+      "freezePrototype": true,
+      "capabilities": ["main", "panel"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "Stratum",
+    "shortDescription": "Stratum HR consultancy workspace",
+    "category": "Business",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser", "languages": ["English"], "installerHooks": "installer.nsh" }
+    }
+  }
+}

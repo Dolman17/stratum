@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: var(--canvas); --color-surface: var(--surface); --color-raised: var(--raised); --color-line: var(--line);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-accent: var(--accent); --color-warn: var(--warn); --color-bad: var(--bad); --color-good: var(--good);
+  --font-sans: "Geist Sans", system-ui, "Segoe UI", sans-serif; --font-serif: "Source Serif 4", Georgia, serif; --font-mono: "IBM Plex Mono", Consolas, monospace;
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px;
+}
+:root {
+  --forest: #142b28; --jade: #2f8565; --mint: #a8e6bd; --mineral: #e3e6df;
+  --canvas: #101916; --surface: #182420; --raised: #21302b; --line: #33453f; --control: #6d857b; --ink: #e3e6df; --muted: #a3b3ab;
+  --accent: #a8e6bd; --action: #297657; --action-hover: #236649; --warn: #ecc979; --bad: #f2a99c; --good: #a8e6bd; --mark: #4b4420; --select: #234238; color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --canvas: #f7f6f1; --surface: #ffffff; --raised: #eef0ea; --line: #d3d8cf; --control: #75857e; --ink: #1c2c28; --muted: #51615b;
+  --accent: #1f6b4f; --action: #297657; --action-hover: #1f5f45; --warn: #765300; --bad: #a13222; --good: #1f6b4f; --mark: #fbeeb8; --select: #dcefe3; color-scheme: light;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { background: var(--canvas); color: var(--ink); font: 400 14px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+  h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+  h3 { font-size: 14px; line-height: 20px; font-weight: 600; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:hover { text-decoration: underline; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  ::selection { background: var(--action); color: #fff; }
+  mark { background: var(--mark); color: inherit; }
+  dialog { margin: auto; }
+}
+
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--control); font-weight: 500; white-space: nowrap; color: var(--ink); background: transparent; }
+  .btn:hover:not(:disabled) { background: var(--raised); text-decoration: none; }
+  .btn:disabled { opacity: 0.55; }
+  .btn-primary { background: var(--action); border-color: var(--action); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--action-hover); }
+  .btn-danger { color: var(--bad); border-color: var(--bad); }
+  .btn-quiet { border-color: transparent; padding-inline: 8px; color: var(--accent); }
+  .btn-icon { min-height: 32px; width: 32px; padding: 0; border-color: transparent; color: var(--muted); }
+  .input { width: 100%; min-height: 34px; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--control); background: var(--canvas); color: var(--ink); }
+  :root[data-theme="light"] .input { background: #fff; }
+  .input[aria-invalid="true"] { border-color: var(--bad); }
+  textarea.input { line-height: 1.55; resize: vertical; }
+  .table { width: 100%; border-collapse: collapse; }
+  .table th { text-align: left; font-weight: 500; color: var(--muted); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+  .table td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .rows > * { border-bottom: 1px solid var(--line); }
+  .rows > *:last-child { border-bottom: 0; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+  .nav-link { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 6px; color: #d5ddd7; min-height: 34px; }
+  .nav-link:hover { background: #1f3d38; text-decoration: none; }
+  .nav-link[aria-current="page"] { background: #24483f; color: #fff; font-weight: 500; box-shadow: inset 3px 0 0 var(--mint); }
+  .list-item { display: block; width: 100%; text-align: left; padding: 10px 16px; color: var(--ink); border-bottom: 1px solid var(--line); }
+  .list-item:hover { background: var(--raised); text-decoration: none; }
+  .list-item[aria-current="page"], .list-item[aria-pressed="true"] { background: var(--select); box-shadow: inset 3px 0 0 var(--accent); }
+  .tab { padding: 8px 2px; margin-right: 20px; border-bottom: 2px solid transparent; color: var(--muted); white-space: nowrap; }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--ink); border-color: var(--accent); font-weight: 500; }
+  .resizer { width: 7px; margin-inline: -3px; z-index: 5; cursor: col-resize; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; touch-action: none; }
+  .resizer:hover, .resizer:focus-visible { background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat; outline: none; }
+
+  /* The evidence spine. The rail between entries shows how far each one can be relied on; the words beside it say the same. */
+  .spine-entry { display: grid; grid-template-columns: 96px 32px minmax(0, 1fr); }
+  .spine-date { text-align: right; padding: 5px 12px 0 0; font: 400 12px/18px var(--font-mono); color: var(--muted); }
+  .spine-rail { position: relative; display: flex; justify-content: center; }
+  .spine-rail::before { content: ""; position: absolute; inset-block: 0; left: 50%; width: 3px; margin-left: -1.5px; background: var(--jade); }
+  .spine-entry[data-trust="unverified"] .spine-rail::before { background: repeating-linear-gradient(var(--control) 0 5px, transparent 5px 10px); }
+  .spine-entry[data-trust="disputed"] .spine-rail::before { background: none; width: 7px; margin-left: -3.5px; border-inline: 2px solid var(--bad); }
+  .spine-entry:first-child .spine-rail::before { top: 14px; }
+  .spine-entry:last-child .spine-rail::before { bottom: calc(100% - 28px); }
+  .spine-node { position: relative; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; background: var(--surface); border: 1.5px solid var(--jade); color: var(--accent); }
+  .spine-entry[data-trust="unverified"] .spine-node { border: 1.5px dashed var(--control); color: var(--muted); }
+  .spine-entry[data-trust="disputed"] .spine-node { border-color: var(--bad); color: var(--bad); }
+  .spine-body { padding: 3px 0 24px 12px; min-width: 0; }
+
+  .prose { font: 400 16px/1.65 var(--font-serif); }
+  .prose h1 { font-size: 24px; line-height: 32px; margin: 0 0 12px; } .prose h2 { font-size: 19px; margin: 20px 0 6px; } .prose h3 { font-size: 16px; margin: 16px 0 4px; }
+  .prose p { margin: 0 0 12px; } .prose ul { list-style: disc; } .prose ol { list-style: decimal; } .prose :is(ul, ol) { padding-left: 24px; margin-bottom: 12px; }
+  .prose table { border-collapse: collapse; width: 100%; margin-bottom: 12px; } .prose :is(td, th) { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  .prose blockquote { border-left: 3px solid var(--line); padding-left: 12px; }
+  .page { background: #fff; color: #17211e; color-scheme: light; --line: #c5ccc3; }
+  .page ::selection { background: #a8e6bd; color: #142b28; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 640px) { .spine-entry { grid-template-columns: 32px minmax(0, 1fr); } .spine-date { grid-column: 2; grid-row: 1; text-align: left; padding: 5px 0 0 12px; } .spine-rail { grid-row: 1 / 3; } .spine-body { grid-column: 2; } }
+
+/* An empty section lines up with its heading. */
+section .empty, [role="tabpanel"] .empty, .px-6 .empty, .p-6 .empty { padding-inline: 0; }
+
+/* The same links on a light surface, for the settings list. */
+.side-nav .nav-link { color: var(--ink); }
+.side-nav .nav-link:hover { background: var(--raised); }
+.side-nav .nav-link.active { background: var(--select); color: var(--ink); }
+
+/* Hidden labels inside a scrolling table are positioned; keep them inside it so that they cannot widen the page. */
+@layer base { .overflow-x-auto, .overflow-y-auto { position: relative; } }

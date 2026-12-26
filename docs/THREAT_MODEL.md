@@ -1,0 +1,18 @@
+# Threat model
+**Assets:** special-category HR data, recordings, evidence integrity, OAuth and API tokens, encryption keys, backups.
+**Trust boundaries:** browser/desktop ↔ proxy (tailnet); API ↔ converter; workers ↔ external providers; model ↔ application.
+
+| Threat | Control | Verified by |
+|---|---|---|
+| Stolen password | Argon2id, TOTP, lockout and rate limit, session revocation | `test_auth.py` |
+| CSRF / session theft | HttpOnly SameSite=Strict cookie, per-session CSRF token, hashed session tokens, idle and absolute expiry | `test_auth.py` |
+| Cross-client leakage | ADR-0003 layers | `test_isolation.py` |
+| Malicious document (zip bomb, traversal, macro, malware) | Size/ratio limits, MIME sniffing, ClamAV, converter without network, never served inline as HTML | `test_ingestion.py` |
+| Prompt injection | No tools, delimited data, schema output, citation check, human approval | `test_ai.py` |
+| SSRF via research URLs | Host allowlist, HTTPS only, resolved address must be public, redirects re-checked | `test_legal.py` |
+| Unapproved or duplicated send | ADR-0006 | `test_approvals.py`, `test_gmail.py` |
+| Evidence tampering | Immutable versions, hash verification, audit chain | `test_evidence.py`, `test_ops.py` |
+| Lost or stolen disk or backup | Envelope encryption, encrypted backups, keys stored separately | `test_ops.py` |
+| Secrets in logs | Redacting formatter; content is never logged | `test_security.py` |
+
+**Residual risks:** a compromised host exposes keys in memory; screen-capture exclusion is best effort; redaction cannot rule out re-identification, so manual review is mandatory; ClamAV misses novel malware.

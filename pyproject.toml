@@ -1,0 +1,47 @@
+[tool.uv.workspace]
+members = ["services/api", "services/worker"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+    "types-redis",
+    "types-openpyxl",
+    "bandit",
+    "pip-audit",
+    "pip-licenses",
+    "pyyaml",
+    "reportlab",
+    "pytest-xdist>=3.9.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["services/api/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "DTZ"]
+ignore = ["B008", "S101", "SIM108", "SIM105", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"services/api/tests/*" = ["S", "B"]
+"tests/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["services/api/tests"]
+addopts = "-q --strict-markers"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# Response schemas here are generated from the data model at import time, so mypy cannot see them as types.
+module = "stratum.routers.*"
+disable_error_code = ["valid-type"]
