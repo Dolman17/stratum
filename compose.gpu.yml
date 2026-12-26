@@ -1,0 +1,10 @@
+# Adds the graphics card. Use it only after `infra/stratum.sh check` finds a working NVIDIA driver and container toolkit.
+# GTX 1080 (Pascal): keep NVIDIA driver branch 580 or older and CUDA 12. Newer ones have dropped this card.
+services:
+  worker-gpu:
+    image: stratum-transcribe-cuda:${STRATUM_VERSION:-local}
+    build: { target: transcribe-cuda }
+    environment: { STRATUM_GPU_ENABLED: "true", NVIDIA_DRIVER_CAPABILITIES: "compute,utility" }
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }] } } }
+  ollama:
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }] } } }

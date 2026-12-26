@@ -232,7 +232,9 @@ def _pg_env() -> tuple[list[str], dict[str, str], str]:
 def _run(command: list[str], env: dict[str, str]) -> None:
     done = subprocess.run(command, env=env, capture_output=True, check=False, timeout=6 * 3600)  # noqa: S603
     if done.returncode:
-        raise Permanent(f"{Path(command[0]).name} failed. Check that its version matches the database server")
+        # The first error line names a database object, never a row, a password or a file's contents.
+        reason = next((line for line in done.stderr.decode(errors="replace").splitlines() if "error:" in line), "no reason given")
+        raise Permanent(f"{Path(command[0]).name} failed: {reason[:300]}")
 
 
 def create_backup(db: Session, progress: Any = None) -> dict[str, Any]:
@@ -307,7 +309,7 @@ def verify_backup(path: Path, database: str, blob_target: Path | None = None) ->
         _open_part(tar, "manifest.json.enc", work / "manifest.json")
         _open_part(tar, "db.dump.enc", work / "db.dump")
         manifest = json.loads((work / "manifest.json").read_text())
-        _run(["pg_restore", *args, "--no-owner", "--exit-on-error", "-d", database, str(work / "db.dump")], env)
+        _run(["pg_restore", *args, "--no-owner", "--no-comments", "--exit-on-error", "-d", database, str(work / "db.dump")], env)
         for b in manifest["blobs"]:
             if not storage.POINTER.match(b["pointer"]):
                 raise Permanent("The backup manifest is not valid")

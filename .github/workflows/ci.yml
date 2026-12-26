@@ -1,0 +1,100 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: stratum, POSTGRES_PASSWORD: devonly, POSTGRES_DB: stratum_test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U stratum" --health-interval 5s --health-retries 20
+      redis: { image: "redis:7-alpine", ports: ["6379:6379"] }
+    env: { PGHOST: localhost, PGUSER: stratum, PGPASSWORD: devonly }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libreoffice-writer-nogui libreoffice-calc-nogui postgresql-client-16
+      - run: uv sync --frozen --all-packages --extra transcription
+      - run: uv run --no-sync ruff check services tests
+      - run: uv run --no-sync mypy services/api/stratum services/worker
+      - run: uv run --no-sync bandit -q -r services/api/stratum services/worker -lll
+      - run: uv run --no-sync pytest -q -n 4
+      # Known and accepted findings are listed with reasons in docs/DEPENDENCIES.md.
+      - run: uv run --no-sync pip-audit --skip-editable --ignore-vuln CVE-2026-137940
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck && npm run lint && npm run test && npm run build
+      - run: npm audit --omit=dev --audit-level=high
+      - name: The published contract matches the code
+        env: { STRATUM_ENVIRONMENT: test }
+        run: |
+          uv sync --frozen --all-packages
+          uv run --no-sync stratum openapi packages/contracts/openapi.json
+          npm run contracts
+          git diff --exit-code packages/contracts
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: stratum, POSTGRES_PASSWORD: devonly }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U stratum" --health-interval 5s --health-retries 20
+      redis: { image: "redis:7-alpine", ports: ["6379:6379"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libreoffice-writer-nogui postgresql-client-16
+      - run: uv sync --frozen --all-packages
+      - run: npm ci --ignore-scripts && npm run build && npx playwright install --with-deps chromium
+      - run: cargo build -p capture-core --example server_check
+        working-directory: apps/desktop
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: browser-test-results, path: test-results, retention-days: 7 }
+
+  desktop-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults: { run: { working-directory: apps/desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --locked -p capture-core --all-targets -- -D warnings
+      - run: cargo test --locked -p capture-core
+
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install from a clean checkout, then check it
+        env: { STRATUM_PUBLIC_URL: "https://stratum.example.ts.net" }
+        run: |
+          uv sync --frozen --all-packages
+          infra/stratum.sh setup
+          sed -i 's/^STRATUM_PROJECT=.*/STRATUM_PROJECT=stratum-ci/; s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/; s/^STRATUM_MALWARE_SCAN=.*/STRATUM_MALWARE_SCAN=optional/' .env
+          infra/stratum.sh up
+          uv run --no-sync python tests/install.py .

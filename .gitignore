@@ -26,3 +26,6 @@ dump.rdb
 tests/e2e/.state.json
 test-results/
 playwright-report/
+/backups/
+/offhost/
+/models/

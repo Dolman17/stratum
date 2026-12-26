@@ -1,0 +1,178 @@
+# Stratum. The project name, networks and volumes are its own, so it never touches other stacks on this server.
+name: ${STRATUM_PROJECT:-stratum}
+
+x-common: &common
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+x-service: &service
+  <<: *common
+  image: stratum-api:${STRATUM_VERSION:-local}
+  user: "${STRATUM_UID:-1000}:${STRATUM_GID:-1000}"
+  read_only: true
+  tmpfs: ["/tmp:size=1g,mode=1777"]
+  env_file: [{ path: .env, required: true }]
+  environment: &environment
+    STRATUM_ENVIRONMENT: production
+    STRATUM_DATABASE_URL: postgresql+psycopg://stratum@db:5432/stratum
+    STRATUM_REDIS_URL: redis://redis:6379/0
+    STRATUM_DATABASE_PASSWORD_FILE: /run/secrets/database_password
+    STRATUM_MASTER_KEY_FILE: /run/secrets/master_key
+    STRATUM_RETIRED_KEYS_FILE: /run/secrets/retired_keys
+    STRATUM_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
+    STRATUM_DROPBOX_CLIENT_SECRET_FILE: /run/secrets/dropbox_client_secret
+    STRATUM_MICROSOFT_CLIENT_SECRET_FILE: /run/secrets/microsoft_client_secret
+    STRATUM_ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
+    STRATUM_OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    STRATUM_DATA_DIR: /var/lib/stratum
+    STRATUM_BACKUP_DIR: /var/backups/stratum
+    STRATUM_CONVERTER_URL: http://converter:8100
+    STRATUM_CLAMAV_HOST: clamav
+    STRATUM_WHISPER_MODEL_DIR: /var/lib/whisper
+  secrets: &secrets [database_password, master_key, retired_keys, google_client_secret, dropbox_client_secret, microsoft_client_secret, anthropic_api_key, openai_api_key]
+  volumes: &volumes
+    - files:/var/lib/stratum
+    - ${STRATUM_BACKUP_PATH:-./backups}:/var/backups/stratum
+    - ${STRATUM_OFFHOST_PATH:-./offhost}:/var/backups/offhost
+    - ${STRATUM_WHISPER_PATH:-./models/whisper}:/var/lib/whisper:ro
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  networks: [data, convert, egress]
+  depends_on: &ready
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+    db: { condition: service_healthy }
+
+services:
+  db:
+    <<: *common
+    image: pgvector/pgvector:pg16
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment: { POSTGRES_PASSWORD_FILE: /run/secrets/database_admin_password, POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums", TZ: UTC }
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "effective_cache_size=3GB", "-c", "maintenance_work_mem=256MB", "-c", "max_connections=120", "-c", "timezone=UTC"]
+    secrets: [database_admin_password, database_password]
+    volumes: ["database:/var/lib/postgresql/data", "./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-stratum.sh:ro"]
+    shm_size: 512m
+    networks: [data]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "stratum", "-d", "stratum"], interval: 10s, timeout: 5s, retries: 12, start_period: 30s }
+    stop_grace_period: 1m
+    mem_limit: 3g
+
+  # Only wakes workers. Jobs themselves are kept in PostgreSQL, so losing this loses nothing.
+  redis:
+    <<: *common
+    image: redis:7-alpine
+    user: "999:1000"
+    read_only: true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    networks: [data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 6 }
+    mem_limit: 256m
+
+  clamav:
+    <<: *common
+    image: clamav/clamav:1.4
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment: { CLAMD_CONF_StreamMaxLength: 500M, CLAMD_CONF_MaxFileSize: 500M, CLAMD_CONF_MaxScanSize: 1000M }
+    volumes: ["signatures:/var/lib/clamav"]
+    networks: [data, egress]
+    healthcheck: { test: ["CMD", "clamdcheck.sh"], interval: 60s, timeout: 30s, retries: 5, start_period: 10m }
+    mem_limit: 3g
+
+  converter:
+    <<: *common
+    image: stratum-converter:${STRATUM_VERSION:-local}
+    build: { context: ., dockerfile: infra/Dockerfile, target: converter, args: &args { UID: "${STRATUM_UID:-1000}", GID: "${STRATUM_GID:-1000}" } }
+    user: "${STRATUM_UID:-1000}:${STRATUM_GID:-1000}"
+    read_only: true
+    tmpfs: ["/tmp:size=2g,mode=1777"]
+    networks: [convert]
+    healthcheck: { test: ["CMD", "python3.12", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/health', timeout=3)"], interval: 30s, timeout: 5s, retries: 5, start_period: 15s }
+    pids_limit: 200
+    cpus: 2
+    mem_limit: 1500m
+
+  migrate:
+    <<: *service
+    build: { context: ., dockerfile: infra/Dockerfile, target: api, args: *args }
+    command: ["stratum", "migrate"]
+    restart: "no"
+    networks: [data]
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *service
+    networks: [data, convert, egress, edge]
+    healthcheck: { test: ["CMD", "python3.12", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=4)"], interval: 15s, timeout: 6s, retries: 8, start_period: 20s }
+    stop_grace_period: 30s
+    mem_limit: 1g
+
+  worker:
+    <<: *service
+    command: ["celery", "-A", "stratum_worker.app", "worker", "-Q", "interactive,ingestion,research,export,maintenance", "-c", "${STRATUM_CPU_WORKERS:-2}", "-n", "cpu@%h", "--loglevel", "WARNING", "--max-tasks-per-child", "200"]
+    stop_grace_period: 2m
+    mem_limit: 2500m
+
+  # One heavy job at a time: transcription and all local AI calls. It also works without a graphics card.
+  worker-gpu:
+    <<: *service
+    image: stratum-transcribe:${STRATUM_VERSION:-local}
+    build: { context: ., dockerfile: infra/Dockerfile, target: transcribe, args: *args }
+    command: ["celery", "-A", "stratum_worker.app", "worker", "-Q", "gpu", "-c", "1", "-n", "gpu@%h", "--loglevel", "WARNING", "--max-tasks-per-child", "50"]
+    stop_grace_period: 2m
+    mem_limit: 5g
+
+  scheduler:
+    <<: *service
+    command: ["stratum-scheduler"]
+    networks: [data]
+    mem_limit: 512m
+
+  # Skip this with STRATUM_OLLAMA_URL if the server already has Ollama. See docs/OPERATIONS.md.
+  ollama:
+    <<: *common
+    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    profiles: [ollama]
+    environment: { OLLAMA_MAX_LOADED_MODELS: "1", OLLAMA_NUM_PARALLEL: "1", OLLAMA_KEEP_ALIVE: 5m, OLLAMA_FLASH_ATTENTION: "1", OLLAMA_NOPRUNE: "1" }
+    volumes: ["ollama:/root/.ollama"]
+    networks: [data, egress]
+    healthcheck: { test: ["CMD", "ollama", "list"], interval: 30s, timeout: 10s, retries: 5 }
+    mem_limit: 10g
+
+  web:
+    <<: *common
+    image: stratum-web:${STRATUM_VERSION:-local}
+    build: { context: ., dockerfile: infra/Dockerfile, target: web }
+    user: "${STRATUM_UID:-1000}:${STRATUM_GID:-1000}"
+    read_only: true
+    tmpfs: ["/data", "/config", "/tmp"]
+    # Open only on this server. Tailscale Serve provides HTTPS to your own devices.
+    ports: ["127.0.0.1:${STRATUM_PORT:-8480}:8080"]
+    networks: [edge]
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"], interval: 30s, timeout: 5s, retries: 3 }
+    mem_limit: 128m
+
+networks:
+  data: { internal: true }
+  convert: { internal: true }
+  egress: {}
+  edge: {}
+
+volumes:
+  database: {}
+  files: {}
+  signatures: {}
+  ollama: {}
+
+secrets:
+  database_admin_password: { file: ./infra/secrets/database_admin_password }
+  database_password: { file: ./infra/secrets/database_password }
+  master_key: { file: ./infra/secrets/master_key }
+  retired_keys: { file: ./infra/secrets/retired_keys }
+  google_client_secret: { file: ./infra/secrets/google_client_secret }
+  dropbox_client_secret: { file: ./infra/secrets/dropbox_client_secret }
+  microsoft_client_secret: { file: ./infra/secrets/microsoft_client_secret }
+  anthropic_api_key: { file: ./infra/secrets/anthropic_api_key }
+  openai_api_key: { file: ./infra/secrets/openai_api_key }

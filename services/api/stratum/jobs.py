@@ -246,7 +246,7 @@ def execute(db: Session, row: m.Job) -> m.Job:
         if fresh is None or fresh.status == "cancelled":
             db.commit()
             return fresh or row
-        log.warning("job failed: %s", type(exc).__name__, extra={"job_id": str(job_id), "job_kind": fresh.kind})
+        log.log(logging.INFO if isinstance(exc, Defer) else logging.WARNING, "job stopped: %s", type(exc).__name__, extra={"job_id": str(job_id), "job_kind": fresh.kind})
         # Known failures carry a message written for people. Anything else may contain content, so only its type is kept.
         message = str(exc) if isinstance(exc, (Retry, Defer, Permanent)) or hasattr(exc, "status") else type(exc).__name__
         if isinstance(exc, Defer):
