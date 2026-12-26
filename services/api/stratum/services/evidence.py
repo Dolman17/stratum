@@ -115,7 +115,7 @@ def matrix(ctx: Ctx, matter_id: uuid.UUID) -> dict[str, Any]:
                 state = "not_assessed"
             cells.append({
                 "participant_id": pid, "state": state,
-                "links": [{"id": x.id, "relation": x.relation, "quote": x.quote, "verification": x.verification, "locator": x.locator,
+                "links": [{"id": x.id, "version": x.version, "relation": x.relation, "quote": x.quote, "verification": x.verification, "locator": x.locator,
                            "source_version_id": x.source_version_id, **{k: titles[x.source_version_id][k] for k in ("title", "number")}} for x in mine],
                 "gaps": [{"id": g.id, "kind": g.kind, "description": g.description} for g in flags],
             })  # fmt: skip
@@ -159,7 +159,7 @@ def graph(ctx: Ctx, matter_id: uuid.UUID) -> dict[str, Any]:
             if f"{kind}:{id_}" not in nodes:
                 row = ctx.db.get(ENDPOINTS[kind], id_)
                 add(kind, id_, getattr(row, "title", None) or getattr(row, "text", None) or getattr(row, "name", "") if row else "Removed item")
-        edges.append({"from": f"{e.from_kind}:{e.from_id}", "to": f"{e.to_kind}:{e.to_id}", "relation": e.relation, "id": str(e.id), "derived": False})
+        edges.append({"from": f"{e.from_kind}:{e.from_id}", "to": f"{e.to_kind}:{e.to_id}", "relation": e.relation, "id": str(e.id), "version": e.version, "derived": False})
     return {"nodes": list(nodes.values()), "edges": edges}
 
 

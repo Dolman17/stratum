@@ -231,6 +231,21 @@ def compare(id: uuid.UUID, ctx: Context, before: int, after: int):
     return richtext.compare(rows[before].text, rows[after].text)
 
 
+@router.post("/documents/{id}/check", status_code=202, tags=["documents"])
+def check_consistency(id: uuid.UUID, ctx: Context) -> dict[str, str]:
+    """Ask the local model to look for contradictions in the current version. The text is supplied as a source, not as instructions."""
+    from ..ai import runner
+
+    d = ctx.get(m.Document, id)
+    version = service.current(ctx.db, d)
+    if not version.text.strip():
+        raise invalid("Write some text first", content="Empty")
+    job = runner.create(ctx, client_id=d.client_id, matter_id=d.matter_id, task="consistency_review", mode="critical_reviewer", instruction=f"Document: {d.title}, version {version.number}",
+                        inline=[(f"{d.title}, version {version.number}"[:300], version.text)], target={"kind": "document", "id": str(d.id)})  # fmt: skip
+    ctx.db.commit()
+    return {"ai_job_id": str(job.id)}
+
+
 @router.post("/documents/{id}/review", response_model=DocumentOut, tags=["documents"])
 def review(id: uuid.UUID, ctx: Context, if_match: IfMatch = None):
     d = ctx.get(m.Document, id, lock=True)

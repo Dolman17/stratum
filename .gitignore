@@ -22,3 +22,7 @@ playwright-report/
 *.pfx
 apps/desktop/src-tauri/gen/schemas/
 .DS_Store
+dump.rdb
+tests/e2e/.state.json
+test-results/
+playwright-report/

@@ -100,3 +100,10 @@ def test_pdf_preview_diff_and_word_import(owner, world, work):
 def test_active_content_is_rejected(owner, world):
     for node in ({"type": "script", "content": []}, {"type": "paragraph", "content": [{"type": "text", "text": "x", "marks": [{"type": "link", "attrs": {"href": "javascript:alert(1)"}}]}]}):
         owner.post("/documents", {"client_id": world.a["id"], "title": "x", "content": {"type": "doc", "content": [node]}}, expect=422)
+
+
+def test_consistency_check_treats_the_text_as_a_source(owner, world, ollama):
+    d = owner.post("/documents", {"matter_id": world.case_a["id"], "title": "Report", "text": "The meeting was on 3 March. The meeting was on 4 March."})
+    job = owner.post(f"/documents/{d['document']['id']}/check")["ai_job_id"]
+    full = owner.get(f"/ai/jobs/{job}")
+    assert full["job"]["provider"] == "local" and full["items"][0]["text"].startswith("The meeting") and "3 March" not in full["job"]["instruction"]

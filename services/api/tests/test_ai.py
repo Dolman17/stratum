@@ -273,3 +273,17 @@ def test_intake_triage_suggests_without_sending(owner, world, work, ollama):
     work()
     t = owner.get(f"/intake/{e['id']}/thread")
     assert t["email"]["classification"] == "absence" and "model" in t["email"]["classification_basis"] and t["suggested_reply"] == "Thanks for your call." and t["drafts"] == []
+
+
+def test_accepted_items_become_cited_records_once(owner, world, source, work, ollama):
+    cite = [{"ref": "S1", "quote": "the log was unsigned"}]
+    ollama.replies = [answer(items=[{"type": "chronology", "text": "Log unsigned", "date": "2026-03-03", "citations": cite}, {"type": "commitment", "text": "Send log", "citations": cite}, {"type": "question", "text": "Who signs?", "citations": []}])]
+    job = make(owner, world, source)
+    submit(owner, job)
+    work()
+    path = f"/ai/jobs/{job['job']['id']}"
+    owner.post(f"{path}/review", {"review": "accepted"})
+    assert owner.post(f"{path}/apply", {"items": [0, 1, 2]})["created"] == 3
+    assert owner.post(f"{path}/apply", {"items": [0]})["created"] == 0
+    event = owner.get(f"/chronology?matter_id={world.case_a['id']}")[0]
+    assert event["source_version_id"] == source and event["event_type"] == "document" and event["verification"] == "unverified"

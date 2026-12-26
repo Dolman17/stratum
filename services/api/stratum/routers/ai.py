@@ -215,7 +215,7 @@ def apply_items(id: uuid.UUID, body: ApplyIn, ctx: Context):
         elif x["type"] == "commitment":
             new = m.Commitment(client_id=row.client_id, matter_id=row.matter_id, text=x["text"], due_at=at, source=(cited.label if cited else "AI suggestion")[:300])
         elif x["type"] == "chronology" and row.matter_id and at:
-            new = m.ChronologyEvent(client_id=row.client_id, matter_id=row.matter_id, occurred_at=at, precision="day", event_type="evidence" if cited else "note", text=x["text"],
+            new = m.ChronologyEvent(client_id=row.client_id, matter_id=row.matter_id, occurred_at=at, precision="day", event_type="document" if cited else "note", text=x["text"],
                                     source_version_id=cited.source_version_id if cited else None, locator=cited.locator if cited else {}, author_id=ctx.user.id)  # fmt: skip
         elif x["type"] == "question" and row.matter_id:
             new = m.MeetingQuestion(client_id=row.client_id, matter_id=row.matter_id, text=x["text"], suggested=True)
