@@ -2,7 +2,20 @@
 members = ["services/api", "services/worker"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-cov", "ruff", "mypy", "types-redis", "types-openpyxl", "bandit", "pip-audit", "pip-licenses", "pyyaml", "reportlab"]
+dev = [
+    "pytest>=8",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+    "types-redis",
+    "types-openpyxl",
+    "bandit",
+    "pip-audit",
+    "pip-licenses",
+    "pyyaml",
+    "reportlab",
+    "pytest-xdist>=3.9.0",
+]
 
 [tool.ruff]
 line-length = 120
@@ -27,3 +40,8 @@ python_version = "3.12"
 ignore_missing_imports = true
 plugins = ["pydantic.mypy"]
 check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# Response schemas here are generated from the data model at import time, so mypy cannot see them as types.
+module = "stratum.routers.*"
+disable_error_code = ["valid-type"]
