@@ -1,0 +1,192 @@
+# Operating Stratum
+For the person who runs the server. Every command starts in the folder that holds `compose.yml`.
+
+Do not enter real client data until every gate in Settings, Governance is confirmed.
+
+## What runs, and where data is
+
+| Service | Purpose | Memory limit |
+|---|---|---|
+| web | Screens, and the way in to the API. The only open port: `127.0.0.1:8480` | 128 MB |
+| api | Sign-in, records, approvals | 1 GB |
+| worker | File processing, sync, research, reports, backups. Two jobs at once | 2.5 GB |
+| worker-gpu | Transcription and local AI. One job at a time | 5 GB |
+| scheduler | Starts timed work. Only one can be active | 512 MB |
+| converter | Opens untrusted files. No database, no keys, no network route out | 1.5 GB |
+| db, redis | PostgreSQL 16 with pgvector, and the wake-up queue. No open ports | 3 GB, 256 MB |
+| clamav | Malware scanning | 3 GB |
+| ollama | Local language models (optional) | 10 GB |
+
+Limits are ceilings, not reservations. At rest, without models, the stack used about 1.6 GB in testing.
+
+| Data | Place |
+|---|---|
+| Records and search index | Docker volume `stratum_database` |
+| Files and recordings, each encrypted | Docker volume `stratum_files` |
+| Backups | `STRATUM_BACKUP_PATH` and `STRATUM_OFFHOST_PATH` |
+| Keys and passwords | `infra/secrets`, readable only by you |
+| Transcription models | `STRATUM_WHISPER_PATH` |
+
+## Install
+
+You need Ubuntu, Docker with the Compose plugin, and Tailscale. Your user must be in the `docker` group. Turn on full-disk encryption for the server: file contents are encrypted by Stratum, but the database is not.
+
+Look first. This changes nothing, and it reports a full disk, a used port or an unsuitable graphics driver:
+```bash
+infra/stratum.sh check
+```
+Make `.env` and the secret files:
+```bash
+infra/stratum.sh setup
+```
+Now copy `infra/secrets/master_key` to a safe place away from this server, such as a password manager. **Without that key nobody can open the files or the backups, including you.** Then check `STRATUM_PUBLIC_URL` in `.env`.
+
+Build, start and wait until it is ready:
+```bash
+infra/stratum.sh up
+```
+Create your account. You choose the password at the prompt:
+```bash
+infra/stratum.sh owner "you@example.com" "Your Name"
+```
+Give your own devices HTTPS access through Tailscale. First look at what Tailscale Serve already does on this server, so that you do not replace it:
+```bash
+tailscale serve status
+```
+```bash
+tailscale serve --bg --https=443 http://127.0.0.1:8480
+```
+If port 443 is taken, use `--https=8443` and add `:8443` to `STRATUM_PUBLIC_URL`. Do not use Tailscale Funnel, which makes the address public.
+
+Open the address, sign in, and set up two-step sign-in. Keep the recovery codes.
+
+To look around with invented cases first:
+```bash
+docker compose exec api stratum demo --email you@example.com
+```
+
+## Local AI
+
+Download the transcription model, the search model and a language model (about 6 GB):
+```bash
+infra/stratum.sh models small qwen2.5:7b
+```
+In Settings, AI, read and accept each model's licence, then run its benchmark. A model is used only after both. Live transcription stays off until a benchmark on this computer shows that it keeps up. Record the results in [BENCHMARKS.md](BENCHMARKS.md).
+
+### Use the Ollama that you already have
+In `.env`, set `COMPOSE_PROFILES=` (empty) and `STRATUM_OLLAMA_URL=http://host.docker.internal:11434`. Ollama must listen on Docker's bridge address as well as `127.0.0.1`. Stratum takes turns only with itself: when another program is using the graphics card, Stratum notices and waits.
+
+### The GTX 1080
+1. Keep NVIDIA driver branch 580 or older. Later branches have dropped this card. Hold the package so that an update cannot replace it.
+2. Install the NVIDIA Container Toolkit.
+3. In `.env`, set `COMPOSE_FILE=compose.yml:compose.gpu.yml`, then run `infra/stratum.sh up`.
+4. Run the benchmarks again.
+
+The image uses CUDA 12. Do not move it to CUDA 13. Without the card everything still works, more slowly.
+
+## Connect other services
+Each needs an application that you register yourself. Every one uses this redirect address:
+
+`https://your-server.your-tailnet.ts.net/api/v1/integrations/callback`
+
+Put the application ID in `.env` and the secret in the named file, then run `docker compose up -d`. Connect in Settings, Connections. Work through [LIVE_CHECKLIST.md](LIVE_CHECKLIST.md) before you rely on a connection.
+
+**Google (Gmail and Calendar).** In Google Cloud Console, create a project, turn on the Gmail API and the Google Calendar API, and create an OAuth client of type Web application. Add yourself as a test user. Scopes: `gmail.readonly`, `calendar.events.readonly`, and `gmail.send` only if you choose to send. While the app is in testing, Google ends access after seven days and you reconnect. `STRATUM_GOOGLE_CLIENT_ID`, `infra/secrets/google_client_secret`.
+
+**Dropbox.** In the Dropbox App Console, create a scoped app with full Dropbox access. Permissions: `account_info.read`, `files.metadata.read`, `files.content.read`, and `files.content.write` only if you will publish documents. `STRATUM_DROPBOX_CLIENT_ID`, `infra/secrets/dropbox_client_secret`. Then map each client's folder on the client's page. Stratum reads nothing outside those folders.
+
+**Microsoft Teams.** In Microsoft Entra, register a web application. Delegated permissions: `offline_access`, `User.Read`, `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All`. The last needs an administrator's consent. When a client hosts the meeting, their settings usually refuse you: Stratum says so, and you import the transcript or your own recording. `STRATUM_MICROSOFT_CLIENT_ID`, `infra/secrets/microsoft_client_secret`.
+
+**Anthropic or OpenAI (optional).** Put the key in `infra/secrets/anthropic_api_key` or `infra/secrets/openai_api_key`. Nothing is sent until you approve the exact text, each time, and set a monthly limit in Settings, AI. Without a key you can still copy approved text to a service by hand.
+
+## Everyday commands
+```bash
+infra/stratum.sh status
+```
+```bash
+infra/stratum.sh logs worker
+```
+```bash
+infra/stratum.sh backup
+```
+```bash
+infra/stratum.sh verify
+```
+```bash
+infra/stratum.sh stop
+```
+`verify` compares every stored file with its recorded checksum and checks the audit trail. `stop` keeps all data. Nothing here deletes a volume. Never run `docker compose down -v`: it deletes everything.
+
+To see the settings that Docker will use, or to update the database by hand:
+```bash
+docker compose config
+```
+```bash
+docker compose run --rm migrate
+```
+
+## Backups
+A backup runs every night. It holds an encrypted copy of the database and the files, which are already encrypted. Each week Stratum restores the newest one into a temporary database and compares it. Proposed targets are to lose at most 24 hours of work and to be running again within 4 hours. Time a real restore on your own server before you rely on the second.
+
+**Keep a copy away from this server.** Mount another device at `STRATUM_OFFHOST_PATH` and uncomment `STRATUM_OFFHOST_BACKUP_DIR` in `.env`. Settings, Backups warns you until this is done.
+
+### Restore
+A restore never writes over existing data. It builds a second copy beside the first.
+1. In a new folder, check out the version of Stratum that made the backup.
+2. Copy `.env` and `infra/secrets` into it. The master key must be the one that was in use for the backup.
+3. In `.env`, choose a new `STRATUM_PROJECT` and `STRATUM_PORT`.
+4. Copy the backup into the backup folder, then run:
+```bash
+infra/stratum.sh restore backups/stratum-20260101T020000Z.tar
+```
+5. Sign in on the new port and check your newest records. Then point Tailscale Serve at the new port.
+
+## Upgrade and go back
+```bash
+git pull
+```
+```bash
+infra/stratum.sh upgrade
+```
+This makes a backup, builds, updates the database and checks health. If the new version does not become ready, the old one is started again. To go back later:
+```bash
+infra/stratum.sh rollback
+```
+If the older version cannot use the newer database, restore the backup that the upgrade made.
+
+## Keys
+**Change the master key** when someone may have seen it, or once a year. Files keep working because each remembers its key.
+1. Make a new key: `docker compose exec api stratum generate-key`
+2. Add the old one to `infra/secrets/retired_keys` as `k1:<old key>`, separated by commas if there are several.
+3. Put the new one in `infra/secrets/master_key` and set `STRATUM_MASTER_KEY_ID=k2` in `.env`.
+4. Run `docker compose up -d --force-recreate`, then `infra/stratum.sh verify`.
+5. Store both keys away from the server. Older files and backups still need the old one.
+
+**If the master key is lost**, and no copy exists, files and backups cannot be opened. The database records can still be read. There is no way round this.
+
+**If you lose your authenticator**, use a recovery code. If those are gone too:
+```bash
+docker compose exec api stratum reset-owner --email you@example.com
+```
+This asks for a new password, clears two-step sign-in and ends every session. The audit trail records it.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "Low disk space" and new files refused | Free space or move backups. Nothing already stored is lost |
+| A job marked "Stopped after repeated failures" | Settings, Jobs shows the reason. Fix it, then press Retry |
+| Local AI not reachable | `infra/stratum.sh logs ollama`. Everything except AI keeps working, and keyword search still works |
+| Files wait for scanning | ClamAV downloads its signatures on first start, which takes some minutes: `infra/stratum.sh logs clamav` |
+| A connection says it needs attention | Reconnect it in Settings, Connections |
+
+### A possible breach
+1. Cut off access: `tailscale serve reset` closes the address, which also removes other Serve settings on this server. Or stop only Stratum with `infra/stratum.sh stop`.
+2. Keep evidence. Do not delete anything. Copy the Docker logs, and export the audit trail from Settings, Audit.
+3. Run `infra/stratum.sh verify` to see whether files or the audit trail were changed.
+4. End sessions with `reset-owner`. Remove Stratum's access at Google, Dropbox and Microsoft. Replace the secrets and the master key.
+5. Decide whether to report. Under UK GDPR, a personal data breach that is likely to put people at risk goes to the ICO within 72 hours of your becoming aware of it. Where you act for a client, tell the client without undue delay. Take advice: this is not legal advice.
+6. Write down what happened, what you decided and why.
+
+## Checks for a new installation
+From a development checkout, `python tests/install.py <folder>` signs in, converts a file, restarts, backs up and restores into a second project. Use it on a throwaway project only, because it creates its own owner.

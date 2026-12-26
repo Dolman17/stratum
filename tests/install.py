@@ -152,6 +152,21 @@ def main() -> None:
         refused = subprocess.run(["infra/stratum.sh", "restore", f"backups/{made['filename']}"], cwd=second, capture_output=True, text=True)
         assert refused.returncode and "never overwritten" in refused.stderr
         passed("restoring over existing data is refused")
+
+        secrets = second / "infra/secrets"
+        old = (secrets / "master_key").read_text().strip()
+        new = compose(second, "exec", "-T", "api", "stratum", "generate-key").strip()
+        (secrets / "retired_keys").write_text(f"k1:{old}")
+        (secrets / "master_key").write_text(new)
+        with (second / ".env").open("a") as file:
+            file.write("\nSTRATUM_MASTER_KEY_ID=k2\n")
+        compose(second, "up", "-d", "--no-build", "--force-recreate")
+        ready(second)
+        assert '"valid": true' in run(second, "infra/stratum.sh", "verify")
+        after = Browser(second)
+        time.sleep(31 - time.time() % 30)
+        after.sign_in(secret)
+        passed("after the documented key change, old files and two-step sign-in still work")
     finally:
         if not os.environ.get("KEEP"):
             compose(second, "down", "-v", "--remove-orphans")

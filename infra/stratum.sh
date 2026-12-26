@@ -67,8 +67,15 @@ setup() {
 
 healthy() {
   local port n; port="$(setting STRATUM_PORT)"
-  for n in $(seq "${1:-60}"); do curl -fsS -m 5 "http://127.0.0.1:${port}/api/v1/health/ready" >/dev/null 2>&1 && return 0; sleep 2; done
+  for n in $(seq "${1:-60}"); do curl -fsS -m 5 "http://127.0.0.1:${port}/api/v1/health/ready" >/dev/null 2>&1 && { steady; return; }; sleep 2; done
   return 1
+}
+# The address above covers the API only. A worker that keeps stopping would otherwise go unnoticed.
+service_states() { dc ps -a -q | xargs docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.Restarting}}' | sort; }
+steady() {
+  local before after bad; before="$(service_states)"; sleep 12; after="$(service_states)"
+  bad="$( (comm -13 <(echo "$before") <(echo "$after"); grep ' true$' <<<"$after" || true) | cut -d' ' -f1 | sort -u | tr '\n' ' ')"
+  [ -z "$bad" ] || { say "These services keep stopping: $bad"; return 1; }
 }
 
 up() { need_env; dc build; dc up -d --remove-orphans; healthy 90 || { dc ps; fail "Stratum did not become ready. See: infra/stratum.sh logs"; }; say "Stratum is ready on 127.0.0.1:$(setting STRATUM_PORT)."; }
@@ -110,7 +117,24 @@ restore() {
   dc exec -T api stratum verify; say "Restored and checked on port $(setting STRATUM_PORT)."
 }
 
+# Models come from their publishers and stay on this server. Nothing about your work is sent.
+models() {
+  need_env
+  local whisper chat folder f words=vocabulary.txt; whisper="${1:-$(setting STRATUM_WHISPER_MODEL)}"; chat="${2:-qwen2.5:7b}"
+  [[ "$whisper" =~ ^(tiny|base|small|medium|large-v3)$ ]] || fail "choose tiny, base, small, medium or large-v3"
+  [ "$whisper" != large-v3 ] || words=vocabulary.json
+  folder="$(setting STRATUM_WHISPER_PATH)/$whisper"; mkdir -p "$folder"
+  for f in config.json tokenizer.json "$words" model.bin; do
+    [ -s "$folder/$f" ] || { say "Downloading $whisper/$f"; curl -fL --retry 3 -sS -o "$folder/$f.part" "https://huggingface.co/Systran/faster-whisper-$whisper/resolve/main/$f"; mv "$folder/$f.part" "$folder/$f"; }
+  done
+  chmod -R a+rX "$folder"; (cd "$folder" && sha256sum model.bin)
+  if [ -n "$(dc ps -q ollama 2>/dev/null)" ]; then for f in "$(setting STRATUM_EMBEDDING_MODEL)" "$chat"; do dc exec -T ollama ollama pull "$f"; done
+  else say "Ollama is not part of this stack. Where it runs: ollama pull $(setting STRATUM_EMBEDDING_MODEL) && ollama pull $chat"; fi
+  say "Next: in Settings, AI, accept each model's licence and run the benchmarks."
+}
+
 case "${1:-}" in
+  models) shift; models "$@" ;;
   check) check ;;
   setup) setup ;;
   up) up ;;
@@ -123,5 +147,5 @@ case "${1:-}" in
   upgrade) upgrade ;;
   rollback) rollback ;;
   stop) need_env; dc stop; say "Stopped. All data is kept." ;;
-  *) say "Use: infra/stratum.sh check | setup | up | owner <email> <name> | status | logs [service] | backup | verify | restore <file> | upgrade | rollback | stop"; exit 2 ;;
+  *) say "Use: infra/stratum.sh check | setup | up | owner <email> <name> | models [whisper] [chat] | status | logs [service] | backup | verify | restore <file> | upgrade | rollback | stop"; exit 2 ;;
 esac

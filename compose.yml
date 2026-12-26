@@ -132,7 +132,7 @@ services:
   # Skip this with STRATUM_OLLAMA_URL if the server already has Ollama. See docs/OPERATIONS.md.
   ollama:
     <<: *common
-    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    image: ollama/ollama:${OLLAMA_VERSION:-0.40.26}
     profiles: [ollama]
     environment: { OLLAMA_MAX_LOADED_MODELS: "1", OLLAMA_NUM_PARALLEL: "1", OLLAMA_KEEP_ALIVE: 5m, OLLAMA_FLASH_ATTENTION: "1", OLLAMA_NOPRUNE: "1" }
     volumes: ["ollama:/root/.ollama"]

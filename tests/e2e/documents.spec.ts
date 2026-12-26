@@ -3,12 +3,13 @@ import { expect, test } from "@playwright/test";
 import { dialog, toast } from "./helpers";
 
 test("a letter needs an approved template, complete fields and approval before it is final", async ({ page }) => {
+  const name = `Hearing outcome ${Date.now()}`;
   await page.goto("/documents");
   await page.getByRole("tab", { name: "Templates" }).click();
   await page.getByRole("button", { name: "New template" }).click();
-  await dialog(page).getByLabel("Name").fill("Hearing outcome");
+  await dialog(page).getByLabel("Name").fill(name);
   await dialog(page).getByRole("button", { name: "Create template" }).click();
-  await page.getByRole("listitem").filter({ hasText: "Hearing outcome" }).getByRole("button", { name: "Open versions" }).click();
+  await page.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "Open versions" }).click();
   await dialog(page).getByRole("button", { name: "Write new version" }).click();
   await dialog(page).getByRole("textbox", { name: "Template text" }).fill("Dear {{ employee_name }}");
   await dialog(page).getByRole("button", { name: "Save version" }).click();
@@ -21,7 +22,7 @@ test("a letter needs an approved template, complete fields and approval before i
   await page.getByRole("button", { name: "New document" }).click();
   await dialog(page).getByLabel("Client").selectOption({ label: "Thornbury Joinery (synthetic)" });
   await dialog(page).getByLabel("Title").fill("Outcome for C Reddy");
-  await dialog(page).getByLabel(/Template/).selectOption({ label: "Hearing outcome" });
+  await dialog(page).getByLabel(/Template/).selectOption({ label: name });
   await dialog(page).getByRole("button", { name: "Create document" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Outcome for C Reddy");
   await expect(page.getByText("Fill in 1 empty field")).toBeVisible();
