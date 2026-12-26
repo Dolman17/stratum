@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spool-discard"
+description = "Enables the spool_discard command without any pre-configured scope."
+commands.allow = ["spool_discard"]
+
+[[permission]]
+identifier = "deny-spool-discard"
+description = "Denies the spool_discard command without any pre-configured scope."
+commands.deny = ["spool_discard"]

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel",
+  "description": "The private meeting panel can read data and the recording state. It cannot start or stop a recording.",
+  "local": true,
+  "windows": ["panel"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-app-info", "allow-access-token", "allow-capture-status"]
+}

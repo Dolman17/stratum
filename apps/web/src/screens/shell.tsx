@@ -1,3 +1,4 @@
+import { desktop, type Pressed } from "@/lib/desktop";
 import { AlarmClock, BadgeCheck, Bell, BookOpen, Briefcase, CalendarDays, FileText, FolderKanban, GraduationCap, Inbox, LogOut, Menu, Mic, Moon, NotebookPen, Pause, Play, Scale, Search, Settings, ShieldCheck, Sparkles, Sun, Timer, Users, WifiOff, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -54,6 +55,19 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const theme = (me.preferences.theme as string) ?? "dark";
   const toast = useToast();
+  useEffect(() => {
+    let off = () => {};
+    let gone = false;
+    void desktop.on<Pressed>("hotkey", (p) => {
+      if (p.message) toast(p.message, !p.ok);
+      if (p.action === "capture" && canWrite) setModal("capture");
+      if (p.action === "record" && p.ok && !window.location.pathname.startsWith("/meetings/")) go("/meetings");
+    }).then((f) => { if (gone) f(); else off = f; });
+    return () => { gone = true; off(); };
+  }, [toast, go, canWrite]);
+  const signOut = async () => {
+    try { await (desktop.available ? desktop.call("sign_out") : post("/auth/logout")); window.location.assign("/"); } catch (e) { toast(explain(e), true); }
+  };
   const setTheme = async () => { try { await patch("/auth/me/preferences", undefined, { theme: theme === "dark" ? "light" : "dark" }); await refresh(); } catch (e) { toast(explain(e), true); } };
   const nav = (
     <nav aria-label="Main" className={`flex h-full w-[208px] shrink-0 flex-col overflow-y-auto bg-[var(--forest)] p-3 ${wide ? "" : "fixed inset-y-0 left-0 z-40 shadow-2xl"}`}>
@@ -81,7 +95,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {canWrite && <button className="btn btn-icon" aria-label="Quick note" title="Quick note (N)" onClick={() => setModal("capture")}><NotebookPen size={17} aria-hidden /></button>}
             <button className="btn btn-icon relative" aria-label={`Notifications, ${unread} unread`} title="Notifications" onClick={() => setModal("bell")}><Bell size={17} aria-hidden />{unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--mint)] ring-2 ring-surface" aria-hidden />}</button>
             <button className="btn btn-icon" aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"} title="Change theme" onClick={() => void setTheme()}>{theme === "dark" ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}</button>
-            <button className="btn btn-icon" aria-label="Sign out" title="Sign out" onClick={() => void post("/auth/logout").then(() => window.location.assign("/"), (e) => toast(explain(e), true))}><LogOut size={17} aria-hidden /></button>
+            <button className="btn btn-icon" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={17} aria-hidden /></button>
           </div>
         </div>
         {!online && <div role="alert" className="flex items-center gap-2 border-b border-line bg-raised px-4 py-2 text-warn"><WifiOff size={15} aria-hidden />You are offline. You can read what is already on screen. Changes cannot be saved until the connection returns.</div>}

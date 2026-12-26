@@ -43,7 +43,7 @@ export function urlFor(path: string, params: Params = {}): string {
 
 export async function raw(method: string, path: string, init: { params?: Params; body?: unknown; version?: number; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json", ...init.headers };
-  const token = await desktop.token();
+  const token = await desktop.token().catch((e: unknown) => { throw new ApiError(0, "offline", String(e)); });
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (method !== "GET") headers["X-CSRF-Token"] = csrf;
   if (init.version !== undefined) headers["If-Match"] = String(init.version);

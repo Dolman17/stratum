@@ -8,6 +8,8 @@ export type CaptureStatus = {
   free_disk_bytes: number; low_disk: boolean; message: string | null; levels: { microphone: number; loopback: number };
 };
 export type Spool = { upload_key: string; meeting_id: string; track: string; started_at: string; bytes: number; complete: boolean };
+/** Sent when a shortcut is pressed in any program, or a tray command is used. */
+export type Pressed = { action: string; ok: boolean; message: string | null };
 export type DesktopInfo = { host: string; signed_in: boolean; unsigned_build: boolean; screen_share_protection: boolean; version: string };
 
 const available = isTauri();

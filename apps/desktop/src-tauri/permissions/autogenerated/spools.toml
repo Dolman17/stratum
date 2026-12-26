@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spools"
+description = "Enables the spools command without any pre-configured scope."
+commands.allow = ["spools"]
+
+[[permission]]
+identifier = "deny-spools"
+description = "Denies the spools command without any pre-configured scope."
+commands.deny = ["spools"]

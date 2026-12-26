@@ -1,0 +1,58 @@
+# Builds the Windows installer. Passing here does not certify recording: that needs a person with real sound devices and Teams.
+# See "Test on a real Windows computer" in docs/DESKTOP.md.
+name: Windows app
+on:
+  workflow_dispatch:
+  push: { tags: ["v*"] }
+  pull_request: { paths: ["apps/desktop/**", "apps/web/**", ".github/workflows/windows.yml"] }
+permissions: { contents: read }
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: cargo test --locked -p capture-core
+        working-directory: apps/desktop
+      - name: Use the signing certificate, if there is one
+        if: ${{ env.CERTIFICATE != '' }}
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP "signing.pfx"
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:CERTIFICATE))
+          $password = ConvertTo-SecureString $env:CERTIFICATE_PASSWORD -AsPlainText -Force
+          $found = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $file
+          @{ bundle = @{ windows = @{ certificateThumbprint = $found.Thumbprint; digestAlgorithm = "sha256"; timestampUrl = "http://timestamp.digicert.com" } } } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $env:RUNNER_TEMP "signing.json")
+          "STRATUM_SIGNED=1" >> $env:GITHUB_ENV
+          "EXTRA=--config $(Join-Path $env:RUNNER_TEMP 'signing.json')" >> $env:GITHUB_ENV
+      - name: Build the NSIS and MSI installers
+        shell: bash
+        working-directory: apps/desktop
+        run: npx tauri build $EXTRA
+      - name: Install and remove it once
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $folder = Join-Path $env:LOCALAPPDATA "Stratum"
+          if (-not (Test-Path "$folder\stratum-desktop.exe")) { throw "The app was not installed" }
+          $app = Start-Process "$folder\stratum-desktop.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
+          Stop-Process $app
+          Start-Process "$folder\uninstall.exe" -ArgumentList "/S" -Wait
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stratum-windows
+          path: |
+            apps/desktop/target/release/bundle/nsis/*.exe
+            apps/desktop/target/release/bundle/msi/*.msi

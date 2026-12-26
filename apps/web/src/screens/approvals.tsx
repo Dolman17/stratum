@@ -20,6 +20,6 @@ export function Approvals() {
 export function Device() {
   const toast = useToast();
   const go = useNavigate();
-  const decide = (approve: boolean) => async (v: Record<string, unknown>) => { await post("/auth/device/decide", undefined, { user_code: v.user_code as string, approve }); toast(approve ? "Computer connected" : "Request declined"); go("/settings/security"); };
+  const decide = (approve: boolean) => async (v: Record<string, unknown>) => { await post("/auth/device/decide", undefined, { user_code: v.user_code as string, approve }); toast(approve ? "Computer connected" : "Request declined"); go("/settings/account"); };
   return <Page title="Connect a computer" sub="Enter the code that the Stratum Windows app shows. Only do this for a computer in front of you."><div className="max-w-sm"><Form action="Connect computer" fields={[{ name: "user_code", label: "Code", required: true, placeholder: "ABCD-EFGH" }]} save={decide(true)} /></div></Page>;
 }
