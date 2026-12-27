@@ -8,9 +8,9 @@ export const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: (n, e) => e instanceof ApiError && (e.offline || e.status === 503) && n < 2, retryDelay: (n, e) => Math.max(1000 * 2 ** n, e instanceof ApiError ? (e.retryAfter ?? 0) * 1000 : 0), networkMode: "always" }, mutations: { networkMode: "always" } },
 });
 
-export const useGet = <P extends GetPath>(path: P, params?: Params, options: { enabled?: boolean; poll?: number | false } = {}) =>
+export const useGet = <P extends GetPath>(path: P, params?: Params, options: { enabled?: boolean; poll?: number | false; keep?: boolean } = {}) =>
   useQuery<Data<P>, ApiError>({
-    queryKey: [path, params ?? {}], queryFn: ({ signal }) => get(path, params, signal), enabled: options.enabled, refetchInterval: options.poll, placeholderData: params && "q" in params ? keepPreviousData : undefined,
+    queryKey: [path, params ?? {}], queryFn: ({ signal }) => get(path, params, signal), enabled: options.enabled, refetchInterval: options.poll, placeholderData: options.keep || (params && "q" in params) ? keepPreviousData : undefined,
   });
 
 // --- Signed-in person -------------------------------------------------------------------------------------------
