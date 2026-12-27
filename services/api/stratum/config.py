@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     database_idle_transaction_seconds: int = Field(120, ge=0)
     database_slow_hold_seconds: float = Field(10, gt=0)
     # System health: how often each process reports, and when the use of its pool is called elevated or high.
+    api_health_url: str = ""  # Where the scheduler checks the API, for example http://api:8000/api/v1/health
     monitor_interval_seconds: int = Field(15, ge=5, le=300)
     pool_elevated_percent: int = Field(60, ge=1, le=100)
     pool_high_percent: int = Field(85, ge=1, le=100)

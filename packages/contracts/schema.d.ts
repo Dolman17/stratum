@@ -37905,7 +37905,9 @@ export interface operations {
     };
     status_api_v1_ops_status_get: {
         parameters: {
-            query?: never;
+            query?: {
+                range?: "15m" | "1h" | "24h" | "7d";
+            };
             header?: never;
             path?: never;
             cookie?: never;

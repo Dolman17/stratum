@@ -7,10 +7,10 @@ import signal
 import threading
 
 from sqlalchemy import text
-from stratum import logs
+from stratum import health, logs
 from stratum.ai import gpu
 from stratum.config import get_settings
-from stratum.db import engine, new_session
+from stratum.db import identify, new_session, single
 from stratum.jobs import load_handlers, recover_stale, relay_outbox
 from stratum.services.schedule import tick
 
@@ -20,7 +20,7 @@ log = logging.getLogger("stratum.scheduler")
 
 def run(stop: threading.Event, interval: float = 15) -> None:
     load_handlers()
-    with engine().connect().execution_options(isolation_level="AUTOCOMMIT") as lock:
+    with single().connect().execution_options(isolation_level="AUTOCOMMIT") as lock:
         while not lock.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": LOCK}):
             log.info("another scheduler is active; waiting")
             if stop.wait(interval):
@@ -45,7 +45,12 @@ def main() -> None:
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
-    run(stop)
+    identify("scheduler")
+    done = health.start(health.every(health.CHECK_EVERY, health.check_api), health.every(60, health.aggregate), health.every(3600, health.keep_copy))
+    try:
+        run(stop)
+    finally:
+        done()
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response, Streamin
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 
-from .. import approvals, audit, connections
+from .. import approvals, audit, connections, health
 from .. import models as m
 from ..config import get_settings
 from ..context import Context, Ctx, Db, Owner, load_session, token_hash
@@ -256,8 +256,8 @@ def execute(id: uuid.UUID, ctx: Owner):
 
 # --- Health, jobs, audit ----------------------------------------------------------------------------------------
 @router.get("/ops/status", response_model=dict[str, Any], tags=["ops"])
-def status(ctx: Owner):
-    return ops.system_status(ctx.db)
+def status(ctx: Owner, range: Literal["15m", "1h", "24h", "7d"] = "1h"):
+    return {**ops.system_status(ctx.db), "health": health.page(range)}
 
 
 @router.get("/ops/jobs", response_model=Page[JobOut], tags=["ops"])

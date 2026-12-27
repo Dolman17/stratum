@@ -30,6 +30,7 @@ x-service: &service
     STRATUM_BACKUP_DIR: /var/backups/stratum
     STRATUM_CONVERTER_URL: http://converter:8100
     STRATUM_CLAMAV_HOST: clamav
+    STRATUM_API_HEALTH_URL: http://api:8000/api/v1/health
     STRATUM_WHISPER_MODEL_DIR: /var/lib/whisper
   secrets: &secrets [database_password, master_key, retired_keys, google_client_secret, dropbox_client_secret, microsoft_client_secret, anthropic_api_key, openai_api_key]
   volumes: &volumes

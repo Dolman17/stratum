@@ -56228,6 +56228,24 @@
   "/api/v1/ops/status": {
    "get": {
     "operationId": "status_api_v1_ops_status_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "range",
+      "required": false,
+      "schema": {
+       "default": "1h",
+       "enum": [
+        "15m",
+        "1h",
+        "24h",
+        "7d"
+       ],
+       "title": "Range",
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "content": {

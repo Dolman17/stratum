@@ -11,7 +11,7 @@ import time
 from datetime import UTC, datetime
 
 FIELDS = ("request_id", "method", "path", "route", "status", "ms", "job_id", "job_kind", "queue", "constraint", "provider", "error_type",
-          "service", "component", "state", "duration_s", "pool_in_use", "pool_capacity", "wait_ms", "held_ms")
+          "service", "component", "state", "duration_s", "pool_in_use", "pool_capacity", "wait_ms", "held_ms", "ref")
 PATTERNS = [
     re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"(?i)\b(access_token|refresh_token|client_secret|password|api[_-]?key|code|token)\b(\"?\s*[=:]\s*\"?)[^\s\"&,}]+"),

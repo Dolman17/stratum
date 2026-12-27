@@ -5,15 +5,18 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import errors, logs
+from . import health as health_monitor
 from .config import get_settings
 from .context import finish_idempotent
-from .db import WORK, Work
+from .db import WORK, Work, identify
 from .errors import ErrorBody
 from .readiness import readiness
 from .routers import (
@@ -69,12 +72,22 @@ async def keep_reply(claimed: tuple[uuid.UUID, str], status: int, body: bytes, r
             await asyncio.sleep(pause)
 
 
+@asynccontextmanager
+async def running(_: FastAPI) -> AsyncIterator[None]:
+    identify("api")
+    stop = health_monitor.start(health_monitor.every(health_monitor.CHECK_EVERY, health_monitor.check_dependencies))
+    log.info("started", extra={"service": "api"})
+    yield
+    stop()
+    log.info("stopped", extra={"service": "api"})
+
+
 def create_app() -> FastAPI:
     s = get_settings()
     s.require_ready()
     logs.configure(s.log_level)
     show = s.environment != "production"
-    app = FastAPI(title="Stratum", version=VERSION, openapi_url="/api/v1/openapi.json" if show else None, docs_url="/api/v1/docs" if show else None, redoc_url=None,
+    app = FastAPI(title="Stratum", version=VERSION, lifespan=running, openapi_url="/api/v1/openapi.json" if show else None, docs_url="/api/v1/docs" if show else None, redoc_url=None,
                   responses={code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 429, 503)})  # fmt: skip
 
     @app.middleware("http")
