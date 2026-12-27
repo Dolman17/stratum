@@ -22,12 +22,16 @@ from ..services import ingestion, search
 from . import gpu, ollama, prompts, providers, redaction, registry, verify
 
 EXTERNAL = ("anthropic", "openai")
+# Newer models think before they answer. The thinking counts towards this limit and is charged, so it needs room.
+EXTERNAL_OUTPUT = 8000
 RESERVE = 900  # tokens for the system prompt and instruction
 SPECIAL = ("health", "medical", "disab", "pregnan", "religio", "belief", "ethnic", "race", "sexual", "trade union", "sickness", "diagnos", "mental")
 MIN_CONTEXT = 1200
 
 
-def out_tokens(task: str) -> int:
+def out_tokens(task: str, provider: str = "local") -> int:
+    if provider in EXTERNAL:
+        return EXTERNAL_OUTPUT
     return prompts.OUTPUT_TOKENS.get(task, 1500)
 
 
@@ -143,7 +147,7 @@ def refresh(db: Session, row: m.AiJob, edited: str | None = None) -> None:
     if row.provider in EXTERNAL:
         model = registry.external_model(db, row.provider)
         # A margin of a quarter, because the token count is an estimate and the cap is hard.
-        row.estimated_cost = providers.cost(model, int(tokens * 1.25), out_tokens(row.task))
+        row.estimated_cost = providers.cost(model, int(tokens * 1.25), out_tokens(row.task, row.provider))
 
 
 def package(row: m.AiJob) -> dict[str, Any]:
@@ -298,15 +302,20 @@ def _external(db: Session, ai: m.AiJob) -> dict[str, Any]:
     ai.status = "running"
     db.commit()
     system, user = prompts.system(ai.mode), ai.redacted_context or ""
-    reply = providers.call(ai.provider, model.name, system, user, out_tokens(ai.task))
-    db.add(m.AiRun(
+    reply = providers.call(ai.provider, model.name, system, user, out_tokens(ai.task, ai.provider))
+    run = m.AiRun(
         ai_job_id=ai.id, provider=ai.provider, model=model.name, prompt_version=prompts.version(ai.mode, ai.task), prompt_hash=prompts.digest(system, user),
         input_tokens=reply["input_tokens"], output_tokens=reply["output_tokens"], latency_ms=reply["latency_ms"],
         cost=providers.cost(model, reply["input_tokens"], reply["output_tokens"]),
-    ))  # fmt: skip
+    )  # fmt: skip
+    if reply["truncated"]:
+        run.status, run.error = "failed", "The answer was cut off"
+    db.add(run)
     db.commit()  # Spending is recorded even if the answer turns out to be unusable.
     if reply["refused"]:
         raise Permanent("The provider declined to answer this request")
+    if reply["truncated"]:
+        raise Permanent("The answer was cut off at the length limit, and the provider charges for it. Ask for less at once, or use fewer sources")
     accept_reply(db, ai, reply["text"])
     return {"model": model.name}
 

@@ -91,6 +91,7 @@ Kept because automated tests with stand-ins had missed them.
 | Restoring a backup failed for a database role without superuser rights | Extension comments are left out |
 | The worker could not start after a dependency was removed, and `stratum.sh up` still reported success | Dependency declared; restarting services are detected |
 | A Dropbox file removed under the retention schedule came back when Dropbox listed everything again | Removed files are skipped |
+| Outside AI answers were limited to 1,500 or 2,000 tokens. Newer models think first, and that counts, so an answer could be cut off and still be charged | The limit is 8,000, the caps allow for all of it, and a cut-off answer says so. Found by reading the providers' documentation, not by a live request |
 | Connect did nothing in the Windows app: its window rightly refuses to leave Stratum, and Google refuses sign-in inside an app | The person's own browser opens. It ends on a page that needs no Stratum sign-in |
 
 ## Decisions not in the ADRs

@@ -122,7 +122,7 @@ def paid(owner, monkeypatch, db):
 
     monkeypatch.setattr(providers, "call", call)
     owner.post("/ai/models", {"provider": "anthropic", "name": "test-model", "capabilities": ["chat"], "context_tokens": 100000, "licence_accepted": True, "enabled": True, "input_price": "2.0000", "output_price": "10.0000"})
-    owner.call("PUT", "/ai/budget", json={"monthly_cap": "0.05", "per_task_cap": "0.04", "enabled_providers": ["anthropic"], "terms_verified": ["anthropic"]})
+    owner.call("PUT", "/ai/budget", json={"monthly_cap": "0.50", "per_task_cap": "0.20", "enabled_providers": ["anthropic"], "terms_verified": ["anthropic"]})
     return seen
 
 
@@ -141,6 +141,24 @@ def test_external_job_needs_approval_and_respects_caps(owner, world, source, wor
     submit(owner, make(owner, world, source, provider="anthropic"), expect=409)
     owner.call("PUT", "/ai/budget", json={"monthly_cap": "0.01", "per_task_cap": "1.00", "enabled_providers": ["anthropic"], "terms_verified": ["anthropic"]})
     submit(owner, make(owner, world, source, provider="anthropic"), expect=409)
+
+
+def test_an_outside_model_has_room_to_think_and_the_cap_covers_it(owner, world, source, work, paid, db, monkeypatch):
+    """Newer models think before they answer. The thinking counts towards the answer limit and is charged."""
+    limits = []
+    monkeypatch.setattr(providers, "call", lambda provider, model, system, user, limit: limits.append(limit) or {
+        "text": '{"summary": "cut', "input_tokens": 1000, "output_tokens": limit, "latency_ms": 5, "refused": False, "truncated": True})  # fmt: skip
+    job = submit(owner, make(owner, world, source, provider="anthropic"))
+    assert Decimal(job["job"]["estimated_cost"]) >= Decimal("0.08")  # 8,000 tokens at £10 a million.
+    approval = owner.get(f"/approvals/{job['job']['approval_id']}")
+    owner.approve(approval)
+    owner.post(f"/approvals/{approval['id']}/execute")
+    work()
+    assert limits == [8000]  # Asked once. A second try would be charged again.
+    done = owner.get(f"/ai/jobs/{job['job']['id']}")
+    assert done["job"]["status"] == "failed" and "cut off" in done["job"]["error"]
+    assert done["runs"][0]["status"] == "failed" and "cut off" in done["runs"][0]["error"]
+    assert Decimal(str(owner.get("/ai/budget")["spent_this_month"])) == Decimal("0.0820")
 
 
 def test_provider_request_shapes(monkeypatch):
