@@ -19,6 +19,7 @@ fn main() {
         "spool_discard",
         "open_panel",
         "hotkeys_set",
+        "open_sign_in",
         "backup_view",
         "backup_settings",
         "backup_choose_folder",

@@ -24,6 +24,12 @@ pub fn check(text: &str, allow_local: bool) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+/// Only a provider's own sign-in page may be opened in the person's browser.
+pub fn sign_in_page(address: &str) -> bool {
+    const PAGES: [&str; 3] = ["accounts.google.com", "www.dropbox.com", "login.microsoftonline.com"];
+    url::Url::parse(address).is_ok_and(|u| u.scheme() == "https" && u.username().is_empty() && u.port().is_none() && u.host_str().is_some_and(|h| PAGES.contains(&h)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::check;
@@ -50,5 +56,27 @@ mod tests {
         }
         assert_eq!(check("http://localhost:8000", true).unwrap(), "http://localhost:8000");
         assert!(check("http://example.com", true).is_err());
+    }
+
+    #[test]
+    fn only_the_providers_sign_in_pages_are_opened() {
+        for good in [
+            "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+            "https://www.dropbox.com/oauth2/authorize",
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+        ] {
+            assert!(super::sign_in_page(good), "{good}");
+        }
+        for bad in [
+            "http://accounts.google.com/",
+            "https://accounts.google.com.evil.example/",
+            "https://x@accounts.google.com/",
+            "https://accounts.google.com:8443/",
+            "file:///C:/Windows/system32/calc.exe",
+            "calc.exe",
+            "",
+        ] {
+            assert!(!super::sign_in_page(bad), "{bad}");
+        }
     }
 }

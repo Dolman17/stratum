@@ -43,6 +43,7 @@ fn main() {
             commands::spool_discard,
             commands::open_panel,
             commands::hotkeys_set,
+            commands::open_sign_in,
             commands::backup_view,
             commands::backup_settings,
             commands::backup_choose_folder,
