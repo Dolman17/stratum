@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from . import models as m
 from .config import get_settings
 from .crypto import decrypt_json, encrypt_json
+from .db import outside
 from .errors import ApiError, invalid
 
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
@@ -32,12 +33,10 @@ class Client(NamedTuple):
 
 
 def _stored(name: str) -> dict[str, Any]:
-    """Read in a session of its own, so that callers without one see the same value."""
-    from .db import new_session
+    from .db import read_session
 
-    with new_session() as db:
-        row = db.get(m.Setting, f"connection:{name}")
-        return dict(row.value) if row else {}
+    with read_session() as db:
+        return dict(db.scalar(select(m.Setting.value).where(m.Setting.key == f"connection:{name}")) or {})
 
 
 def _open(value: dict[str, Any]) -> SecretStr:
@@ -120,6 +119,7 @@ def save_ai_key(db: Session, provider: str, key: str) -> None:
     if not re.fullmatch(r"[\x21-\x7e]+", key):
         raise invalid("Check the API key", key="The key has a space or an unusual character in it")
     headers = {"x-api-key": key, "anthropic-version": "2023-06-01"} if provider == "anthropic" else {"Authorization": f"Bearer {key}"}
+    outside()
     try:
         with http(20) as c:
             code = c.get(url, headers=headers).status_code
@@ -168,6 +168,7 @@ def save_ollama_url(db: Session, url: str | None) -> None:
         raise invalid("Check the address", url="Enter an address such as http://192.168.1.20:11434")
     if not own_network(host):
         raise invalid("Check the address", url="This is not on your own network or tailnet, or its name was not found. Client text may only go to your own computers")
+    outside()
     try:
         with httpx.Client(timeout=5, trust_env=False) as c:
             reply = c.get(f"{url}/api/version")

@@ -21,6 +21,7 @@ from .. import models as m
 from ..config import get_settings
 from ..context import token_hash
 from ..crypto import decrypt_json, encrypt_bytes, encrypt_json
+from ..db import outside
 from ..errors import ApiError, conflict, invalid
 
 _transport: httpx.BaseTransport | None = None
@@ -145,6 +146,7 @@ def _token_request(oauth: OAuth, data: dict[str, str]) -> dict[str, Any]:
     client_id, secret = oauth.credentials
     if not client_id or not secret:
         raise ProviderError(f"{oauth.label} is not set up. Choose Set up in Settings, Connections")
+    outside()
     try:
         with http(30) as c:
             reply = c.post(oauth.token_url, data={"client_id": client_id, "client_secret": secret.get_secret_value(), **data})
@@ -208,6 +210,7 @@ class Api:
 
     def request(self, method: str, url: str, *, mutating: bool = False, headers: dict[str, str] | None = None, timeout: float = 60, **kw: Any) -> httpx.Response:
         token = access_token(self.db, self.oauth, self.account)
+        outside()
         try:
             with http(timeout) as c:
                 reply = c.request(method, url, headers={"Authorization": f"Bearer {token}", **(headers or {})}, **kw)

@@ -12,6 +12,7 @@ from typing import Any
 
 from ..ai import gpu
 from ..config import get_settings
+from ..db import outside
 from ..jobs import Permanent
 
 log = logging.getLogger("stratum.transcribe")
@@ -20,12 +21,14 @@ _key: tuple[str, str, str] | None = None
 
 
 def ffmpeg(*args: str, timeout: int = 3600) -> None:
+    outside()
     done = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file,pipe", *args], capture_output=True, timeout=timeout, check=False)  # noqa: S603, S607
     if done.returncode:
         raise Permanent("The audio could not be read. The file may be damaged or in an unsupported format")
 
 
 def probe(path: Path) -> dict[str, Any]:
+    outside()
     done = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration:stream=codec_type,sample_rate,channels", "-of", "json", str(path)], capture_output=True, timeout=120, check=False)  # noqa: S603, S607
     data = json.loads(done.stdout or b"{}")
     audio = next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), None)

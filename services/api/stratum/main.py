@@ -1,21 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
 import uuid
 
-import redis
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
 
 from . import errors, logs
 from .config import get_settings
-from .context import Db, finish_idempotent
+from .context import finish_idempotent
+from .db import WORK, Work
 from .errors import ErrorBody
-from .ratelimit import client as redis_client
+from .readiness import readiness
 from .routers import (
     advice,
     ai,
@@ -43,26 +43,30 @@ FRAMEABLE = re.compile(r"/(content|preview\.pdf)$")
 health = APIRouter()
 
 
+# Neither check needs a worker thread or a connection from the pool, so both answer while every request is waiting.
 @health.get("/health/live", tags=["health"])
-def live() -> dict[str, str]:
+async def live() -> dict[str, str]:
     return {"status": "ok", "version": VERSION}
 
 
 @health.get("/health/ready", tags=["health"])
-def ready(db: Db, response: Response) -> dict[str, object]:
-    checks: dict[str, bool] = {}
-    try:
-        checks["database"] = db.scalar(text("SELECT count(*) FROM alembic_version")) == 1
-    except Exception:
-        db.rollback()
-        checks["database"] = False
-    try:
-        checks["redis"] = bool(redis_client().ping())
-    except redis.RedisError:
-        checks["redis"] = False
+async def ready(response: Response) -> dict[str, object]:
+    checks = await readiness()
     ok = all(checks.values())
     response.status_code = 200 if ok else 503
     return {"status": "ok" if ok else "unavailable", "checks": checks}
+
+
+async def keep_reply(claimed: tuple[uuid.UUID, str], status: int, body: bytes, request_id: str) -> None:
+    """The change itself is finished by now. If its reply cannot be kept, a repeat is refused rather than done twice."""
+    for pause in (0.3, 1, None):
+        try:
+            return await run_in_threadpool(finish_idempotent, claimed, status, body)
+        except Exception as exc:
+            if pause is None or not errors.temporary(exc):
+                log.error("a reply was not kept for repeats", extra={"request_id": request_id, "error_type": type(exc).__name__})
+                return None
+            await asyncio.sleep(pause)
 
 
 def create_app() -> FastAPI:
@@ -78,11 +82,12 @@ def create_app() -> FastAPI:
         given = request.headers.get("x-request-id", "")
         request.state.request_id = given if re.fullmatch(r"[A-Za-z0-9-]{8,64}", given) else uuid.uuid4().hex
         started = time.monotonic()
+        WORK.set(Work(request.scope, request.state.request_id))
         response = await call_next(request)
         claimed = getattr(request.state, "idempotency", None)
         if claimed:
             body = b"".join([part async for part in response.body_iterator])  # type: ignore[attr-defined]
-            await run_in_threadpool(finish_idempotent, claimed, response.status_code, body)
+            await keep_reply(claimed, response.status_code, body, request.state.request_id)
             response = Response(body, response.status_code, dict(response.headers))
         for k, v in HEADERS.items():
             response.headers.setdefault(k, v)

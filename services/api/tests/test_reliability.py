@@ -96,7 +96,7 @@ def test_poll_keeps_its_contract_order_limit_and_cursor(owner, db):
 def test_poll_keeps_clients_and_matters_apart(owner, world, db, http):
     member = sign_in(db, http, "member")
     owner.post(f"/auth/users/{member.user.id}/access", {"client_id": world.a["id"], "matter_id": world.case_a["id"]})
-    db.execute(text("DELETE FROM live_events"))
+    db.query(m.LiveEvent).delete()
     events(db, "general")
     events(db, "a", client_id=world.a["id"], matter_id=world.case_a["id"])
     events(db, "b", client_id=world.b["id"], matter_id=world.case_b["id"])
@@ -172,7 +172,7 @@ def test_connections_return_after_errors(owner, checkouts, monkeypatch):
     from stratum.routers import work
 
     owner.get("/matters/00000000-0000-0000-0000-000000000000", expect=404)
-    monkeypatch.setattr(work.reports, "my_day", lambda db, *a: db.execute(text("SELECT 1/0")))
+    monkeypatch.setattr(work.reports, "my_day", lambda ctx, *a: ctx.db.execute(text("SELECT 1/0")))
     owner.get("/my-day", expect=422)
     monkeypatch.setattr(work.reports, "my_day", lambda *a: 1 / 0)
     owner.get("/my-day", expect=500)
@@ -184,9 +184,9 @@ def test_connections_return_after_errors(owner, checkouts, monkeypatch):
 def test_failed_change_is_rolled_back(owner, db, monkeypatch):
     from stratum.routers import work
 
-    def half(session, *a):
-        session.add(m.Setting(key="half", value={}))
-        session.flush()
+    def half(ctx, *a):
+        ctx.db.add(m.Setting(key="half", value={}))
+        ctx.db.flush()
         raise RuntimeError
 
     monkeypatch.setattr(work.reports, "my_day", half)
