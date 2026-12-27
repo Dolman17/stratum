@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: sign-in, recording and shortcuts. No file, shell or general network access.",
+  "description": "The main window: sign-in, recording, shortcuts and backups. No file, shell or general network access.",
   "local": true,
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen", "core:event:allow-unlisten",
     "allow-app-info", "allow-set-host", "allow-sign-in-start", "allow-sign-in-wait", "allow-sign-out", "allow-access-token", "allow-list-devices", "allow-test-audio",
     "allow-capture-start", "allow-capture-pause", "allow-capture-resume", "allow-capture-stop", "allow-capture-status", "allow-spools", "allow-spool-resume", "allow-spool-discard",
-    "allow-open-panel", "allow-hotkeys-set"
+    "allow-open-panel", "allow-hotkeys-set",
+    "allow-backup-view", "allow-backup-settings", "allow-backup-choose-folder", "allow-backup-open-folder", "allow-backup-now", "allow-backup-later", "allow-backup-check", "allow-backup-test-reminder"
   ]
 }

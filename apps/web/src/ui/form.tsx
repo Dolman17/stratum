@@ -7,7 +7,7 @@ import { Act, Btn, Dialog } from "./kit";
 type Option = string | readonly [string, string];
 export type FieldDef = {
   name: string; label?: string; hint?: ReactNode; required?: boolean; rows?: number; options?: readonly Option[]; min?: number; step?: string; accept?: string; none?: string; placeholder?: string; autoComplete?: string;
-  type?: "text" | "textarea" | "date" | "datetime" | "number" | "money" | "check" | "select" | "tags" | "client" | "matter" | "file" | "password" | "email" | "url"; when?: (v: Values) => boolean;
+  type?: "text" | "textarea" | "date" | "datetime" | "number" | "money" | "check" | "select" | "tags" | "client" | "matter" | "file" | "password" | "email" | "url" | "time"; when?: (v: Values) => boolean;
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- form values cover every record type; the API validates each one
 export type Values = Record<string, any>;
@@ -46,7 +46,7 @@ export function Field({ def, value, error, onChange, values = {} }: { def: Field
             {type === "client" ? <ClientOptions /> : <MatterOptions clientId={values.client_id as string} />}
           </select>
         ) : type === "file" ? <input {...common} type="file" accept={def.accept} onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
-        : <input {...common} type={{ datetime: "datetime-local", date: "date", number: "number", money: "text", tags: "text", text: "text", password: "password", email: "email", url: "url" }[type]} inputMode={type === "money" ? "decimal" : undefined}
+        : <input {...common} type={{ datetime: "datetime-local", date: "date", number: "number", money: "text", tags: "text", text: "text", password: "password", email: "email", url: "url", time: "time" }[type]} inputMode={type === "money" ? "decimal" : undefined}
             min={def.min} step={def.step} placeholder={def.placeholder} autoComplete={def.autoComplete ?? "off"} value={text} onChange={(e) => onChange(e.target.value)} />}
       {(error || def.hint) && <p id={`${id}-help`} className={`mt-1 ${error ? "text-bad" : "text-muted"}`}>{error ?? def.hint}</p>}
     </div>

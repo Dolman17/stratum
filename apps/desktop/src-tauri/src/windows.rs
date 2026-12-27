@@ -1,11 +1,12 @@
 use crate::{hotkeys, state::App};
-use capture_core::{Error, Result};
+use capture_core::{Error, Result, backup::Progress};
 use tauri::{
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::NewWindowResponse,
+    window::{ProgressBarState, ProgressBarStatus},
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -30,8 +31,8 @@ fn own(url: &Url) -> bool {
     url.scheme() == "blob" || url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri" || (cfg!(debug_assertions) && url.host_str() == Some("localhost"))
 }
 
-pub fn main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    build(app, "main", "").title("Stratum").inner_size(1360.0, 860.0).min_inner_size(900.0, 600.0).build()
+pub fn main(app: &AppHandle, visible: bool) -> tauri::Result<WebviewWindow> {
+    build(app, "main", "").title("Stratum").inner_size(1360.0, 860.0).min_inner_size(900.0, 600.0).visible(visible).build()
 }
 
 pub fn show_main(app: &AppHandle) {
@@ -112,5 +113,24 @@ pub fn indicate(app: &AppHandle, state: &str) {
     }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_title(text);
+    }
+}
+
+/// Show a backup's progress on the taskbar button and the icon near the clock. A recording keeps its own message.
+pub fn backing_up(app: &AppHandle, now: Option<Progress>) {
+    let percent = |done: u64, total: u64| (done * 100).checked_div(total).unwrap_or(100);
+    let (status, progress, text) = match now {
+        None => (ProgressBarStatus::None, None, "Stratum".into()),
+        Some(Progress::Preparing) => (ProgressBarStatus::Indeterminate, None, "Stratum: the server is making a backup".into()),
+        Some(Progress::Downloading { done, total }) => (ProgressBarStatus::Normal, Some(percent(done, total)), format!("Stratum: downloading a backup, {}%", percent(done, total))),
+        Some(Progress::Checking) => (ProgressBarStatus::Indeterminate, None, "Stratum: checking the backup".into()),
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_progress_bar(ProgressBarState { status: Some(status), progress });
+    }
+    if app.state::<App>().capture.status().state == "idle"
+        && let Some(tray) = app.tray_by_id(TRAY)
+    {
+        let _ = tray.set_tooltip(Some(text));
     }
 }

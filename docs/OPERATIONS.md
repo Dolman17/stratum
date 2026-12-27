@@ -130,6 +130,8 @@ A backup runs every night. It holds an encrypted copy of the database and the fi
 
 **Keep a copy away from this server.** Mount another device at `STRATUM_OFFHOST_PATH` and uncomment `STRATUM_OFFHOST_BACKUP_DIR` in `.env`. Settings, Backups warns you until this is done.
 
+**Or keep copies on your Windows computer.** The Windows app reminds you each day, downloads a fresh backup through the same HTTPS address, and checks it. Set it up as in [DESKTOP.md](DESKTOP.md). It opens no new port and needs no server setting. On the server these backups end in `-computer.tar`. The newest 3 are kept, beside the 14 scheduled ones, which they never replace. Allow disk space for three more backups.
+
 ### Restore
 A restore never writes over existing data. It builds a second copy beside the first.
 1. In a new folder, check out the version of Stratum that made the backup.
@@ -140,6 +142,27 @@ A restore never writes over existing data. It builds a second copy beside the fi
 infra/stratum.sh restore backups/stratum-20260101T020000Z.tar
 ```
 5. Sign in on the new port and check your newest records. Then point Tailscale Serve at the new port.
+
+### Restore from a backup on a Windows computer
+The files in `Documents\Stratum\Backups` are the server's own encrypted backups, unchanged, so the steps above work for them.
+1. In the Windows app, open Settings, Backups and choose **Check** beside the file. If the app is lost too, compare the file with the hash in the audit log, if you still have it: `Get-FileHash <file>` in PowerShell.
+2. Prepare the new folder on the Ubuntu server as in steps 1 to 3 above. If the old server is gone, get the code on the new one, put your saved master key in `infra/secrets/master_key`, and run `infra/stratum.sh setup`, which keeps that key and makes the rest. Do not run `up` yet: restore needs an empty project. If you ever changed the key, also fill in `retired_keys` and `STRATUM_MASTER_KEY_ID` as under Keys.
+3. On the Windows computer, in PowerShell, send the file to the server over Tailscale. Use your own file and server name:
+```powershell
+tailscale file cp "$HOME\Documents\Stratum\Backups\stratum-20260101T090000Z-computer.tar" stratum:
+```
+4. On the server, receive it into the backup folder:
+```bash
+sudo tailscale file get backups/
+```
+```bash
+sudo chown "$(id -u):$(id -g)" backups/stratum-*.tar
+```
+5. Restore it:
+```bash
+infra/stratum.sh restore backups/stratum-20260101T090000Z-computer.tar
+```
+Restore opens the file with the master key and checks every evidence file and the audit log. If the key is wrong or the file is damaged, it stops and says so.
 
 ## Upgrade and go back
 ```bash

@@ -7,6 +7,7 @@ import { bytes, dateTime, label } from "@/lib/format";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Dialog, Empty, Facts, Load, Note, PageHead, Section, Status } from "@/ui/kit";
 import { SetUpMfa } from "./auth";
+import { LocalBackups } from "./desktop-backups";
 import { Hotkeys, Leftovers } from "./desktop-settings";
 import { AiSettings } from "./settings-ai";
 import { Archived, Audit, Governance, Retention } from "./settings-records";
@@ -152,10 +153,14 @@ function Grants({ id }: { id: string }) {
 
 function Backups() {
   const q = useGet("/ops/backups", undefined, { poll: 15_000 });
+  const elsewhere = (b: S["BackupRunOut"]) => (b.verification.copies as { device: string | null; at: string }[] | undefined) ?? [];
   return (
-    <Section title="Backups" action={<><Act run={() => post("/ops/backups", { drill: true })} done="Restore test started">Test a restore</Act><Act kind="primary" run={() => post("/ops/backups")} done="Backup started">Back up now</Act></>}>
-      <p className="mb-4 max-w-[72ch] text-muted">Backups are encrypted. They can only be opened with the master key, which is not inside them. Keep a copy of that key away from this computer.</p>
-      <Load q={q} empty={<Empty>No backup has run yet.</Empty>}>{(rows) => <div className="overflow-x-auto"><table className="table min-w-[640px]"><thead><tr><th scope="col">Started</th><th scope="col">Kind</th><th scope="col">Result</th><th scope="col">Size</th><th scope="col">Copy elsewhere</th></tr></thead><tbody>{rows.map((b) => <tr key={b.id}><td className="whitespace-nowrap">{dateTime(b.created_at)}</td><td>{b.kind === "backup" ? "Backup" : "Restore test"}</td><td><Status value={b.status} />{b.error && <span className="block text-bad">{b.error}</span>}{b.filename && <span className="block break-all font-mono text-xs text-muted">{b.filename}</span>}</td><td>{b.size ? bytes(b.size) : ""}</td><td>{b.kind === "backup" && (b.offhost ? <Status value="done">Yes</Status> : <Status value="missing">No</Status>)}</td></tr>)}</tbody></table></div>}</Load>
-    </Section>
+    <>
+      {desktop.available ? <LocalBackups /> : <p className="max-w-[72ch]">The Stratum Windows app can remind you every day and save a checked copy of a backup on your computer. In that app, open Settings, Backups.</p>}
+      <Section title="On the server" className={desktop.available ? "" : "mt-5"} action={<><Act run={() => post("/ops/backups", { drill: true })} done="Restore test started">Test a restore</Act><Act kind={desktop.available ? undefined : "primary"} run={() => post("/ops/backups")} done="Backup started">{desktop.available ? "Back up on the server only" : "Back up now"}</Act></>}>
+        <p className="mb-4 max-w-[72ch] text-muted">The server also makes its own backup every night. Backups are encrypted. They can only be opened with the master key, which is not inside them. Keep a copy of that key away from the server.</p>
+        <Load q={q} empty={<Empty>No backup has run yet.</Empty>}>{(rows) => <div className="overflow-x-auto"><table className="table min-w-[640px]"><thead><tr><th scope="col">Started</th><th scope="col">Kind</th><th scope="col">Result</th><th scope="col">Size</th><th scope="col">Copy elsewhere</th></tr></thead><tbody>{rows.map((b) => { const copies = elsewhere(b); return <tr key={b.id}><td className="whitespace-nowrap">{dateTime(b.created_at)}</td><td>{b.kind === "backup" ? "Backup" : "Restore test"}</td><td><Status value={b.status} />{b.error && <span className="block text-bad">{b.error}</span>}{b.filename && <span className="block break-all font-mono text-xs text-muted">{b.filename}</span>}</td><td>{b.size ? bytes(b.size) : ""}</td><td>{b.kind === "backup" && (b.offhost || copies.length ? <Status value="done">Yes</Status> : <Status value="missing">No</Status>)}{copies.map((c) => <span key={c.at} className="block text-muted">{c.device ?? "A computer"}</span>)}</td></tr>; })}</tbody></table></div>}</Load>
+      </Section>
+    </>
   );
 }

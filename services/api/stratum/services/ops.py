@@ -24,7 +24,7 @@ from .. import models as m
 from ..config import get_settings
 from ..context import Ctx
 from ..errors import ApiError, conflict
-from ..jobs import Permanent, heartbeat, job, set_purge_mode
+from ..jobs import Permanent, enqueue, heartbeat, job, set_purge_mode
 from .clock import today
 
 GATES = {
@@ -237,8 +237,13 @@ def _run(command: list[str], env: dict[str, str]) -> None:
         raise Permanent(f"{Path(command[0]).name} failed: {reason[:300]}")
 
 
-def create_backup(db: Session, progress: Any = None) -> dict[str, Any]:
-    """One archive: the encrypted database dump, the encrypted manifest, and evidence blobs, which are already encrypted."""
+KEEP_SCHEDULED, KEEP_FOR_COMPUTER = 14, 3
+
+
+def create_backup(db: Session, progress: Any = None, for_computer: bool = False) -> dict[str, Any]:
+    """One archive: the encrypted database dump, the encrypted manifest, and evidence blobs, which are already encrypted.
+
+    Backups made for a computer to download have their own name and limit, so they never push out the scheduled ones."""
     s = get_settings()
     s.backup_dir.mkdir(parents=True, exist_ok=True)
     rows: list[Any] = list(db.execute(select(m.SourceVersion.pointer, m.SourceVersion.size, m.SourceVersion.sha256)))
@@ -247,7 +252,7 @@ def create_backup(db: Session, progress: Any = None) -> dict[str, Any]:
     if shutil.disk_usage(s.backup_dir).free < need * 1.05 + s.min_free_disk_bytes:
         raise Permanent("There is not enough space for a backup")
     db.commit()
-    name = f"stratum-{m.now().strftime('%Y%m%dT%H%M%SZ')}.tar"
+    name = f"stratum-{m.now().strftime('%Y%m%dT%H%M%SZ')}{'-computer' if for_computer else ''}.tar"
     args, env, database = _pg_env()
     with tempfile.TemporaryDirectory(dir=storage.temp_dir()) as tmp:
         work = Path(tmp)
@@ -278,8 +283,8 @@ def create_backup(db: Session, progress: Any = None) -> dict[str, Any]:
         copy = s.offhost_backup_dir / name
         shutil.copyfile(final, copy)
         offhost = _sha(copy) == digest
-    old = sorted(s.backup_dir.glob("stratum-*.tar"))[:-14]
-    for path in old:
+    pattern, keep = ("stratum-*Z-computer.tar", KEEP_FOR_COMPUTER) if for_computer else ("stratum-*Z.tar", KEEP_SCHEDULED)
+    for path in sorted(s.backup_dir.glob(pattern))[:-keep]:
         path.unlink()
     return {"filename": name, "sha256": digest, "size": final.stat().st_size, "offhost": offhost, "blobs": len(rows)}
 
@@ -343,6 +348,15 @@ def verify_backup(path: Path, database: str, blob_target: Path | None = None) ->
     return {"blobs_checked": checked, "blobs_bad": bad, "audit_chain": chain, "counts": counts, "schema": revision, "backup_created_at": manifest["created_at"], "passed": bad == 0 and chain["valid"]}
 
 
+def request_backup(db: Session, for_computer: bool = False) -> tuple[m.Job, bool]:
+    """Start a backup, or join the one that is already waiting or running, so two never run for the same purpose."""
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext('stratum.request_backup'))"))
+    active = db.scalar(select(m.Job).where(m.Job.kind == "ops.backup", m.Job.status.in_(("queued", "running"))).order_by(m.Job.created_at.desc()).limit(1))
+    if active:
+        return active, True
+    return enqueue(db, "ops.backup", {"for_computer": True} if for_computer else None, priority="interactive", max_attempts=1), False
+
+
 @job("ops.backup", "maintenance")
 def backup_job(db: Session, row: m.Job) -> dict[str, Any]:
     run = m.BackupRun(kind="backup")
@@ -350,11 +364,12 @@ def backup_job(db: Session, row: m.Job) -> dict[str, Any]:
     db.commit()
     run_id = run.id
     try:
-        done = create_backup(db, lambda: heartbeat(db, row))
+        done = create_backup(db, lambda: heartbeat(db, row), for_computer=bool(row.payload.get("for_computer")))
     except Exception as exc:
         db.rollback()
         run = db.get(m.BackupRun, run_id)  # type: ignore[assignment]
         run.status, run.error, run.finished_at = "failed", str(exc)[:500] if isinstance(exc, Permanent) else type(exc).__name__, m.now()
+        audit.record(db, "backup.failed", target=run, details={"error": run.error})
         db.commit()
         raise
     run.status, run.finished_at, run.verification = "succeeded", m.now(), {"blobs": done["blobs"]}

@@ -1,6 +1,6 @@
 # Implementation ledger
 Status values: NOT_STARTED / IN_PROGRESS / TESTED / BLOCKED. TESTED means that automated tests pass on synthetic data. It does not mean ready for real client data.
-Branch `claude/stratum-build`. See [specification validation](docs/SPEC_VALIDATION.md), [decisions](docs/adr) and [threat model](docs/THREAT_MODEL.md).
+Branches `claude/stratum-build` (merged) and `claude/desktop-backup`. See [specification validation](docs/SPEC_VALIDATION.md), [decisions](docs/adr) and [threat model](docs/THREAT_MODEL.md).
 
 ## Where it stands
 Every module in the specification is built. What remains needs things that the build machine does not have: your accounts, your server with its graphics card, a real Windows computer, and your decisions on governance. Those are marked BLOCKED below and listed as steps in [LIVE_CHECKLIST.md](docs/LIVE_CHECKLIST.md).
@@ -21,22 +21,25 @@ Every module in the specification is built. What remains needs things that the b
 | 7 Settlement and legal | TESTED; legislation.gov.uk checked live | 021c28e | services/{settlement,legal}.py | You enter and verify statutory rates. Other legal sites not reached |
 | 8 Time, reports, CPD, My Day, schedules | TESTED | c0d1907 | services/{timekeeping,reports,schedule}.py | |
 | 9 Security, retention, backups, accessibility, installer | TESTED; Windows installer unsigned; installed, opened and removed on a GitHub Windows machine | c03508a, ebaf78f, 27d2f95 | services/ops.py, infra, apps/desktop | Signing certificate |
+| 11 Daily reminder and backups to a Windows computer (requested 27 December 2026) | TESTED; reminder and sleep on a real computer BLOCKED | branch `claude/desktop-backup` | capture-core/src/{reminder,backup}.rs, src-tauri/src/backup.rs, routers/operations.py, desktop-backups.tsx | The Backups list in docs/DESKTOP.md, on a real Windows computer |
 | 10 Regression, guides, synthetic demo | TESTED | bab9370 and the last two commits | tests, docs, services/demo.py | Governance sign-off |
 
 Stages 2 to 9 were committed by subject from one tested tree. The full suite needs the later commits, so an earlier commit does not run alone.
 
-## Last full run: 26 December 2026
+## Last full run: 27 December 2026
 
 | Check | Command | Result |
 |---|---|---|
-| API, services, isolation, security | `pytest -q -n 4` with a real Whisper model | 162 passed |
+| API, services, isolation, security | `pytest -q -n 4` with a real Whisper model | 172 passed |
 | Python style and types | `ruff check services tests infra`, `mypy services/api/stratum services/worker` | Clean |
-| Web unit tests, types, style | `npm run test`, `typecheck`, `lint`, `build` | 22 passed, clean |
-| Browser: seven workflows, WCAG 2 AA in both themes and at each width, every button on 47 screens, keyboard, offline | `npx playwright test` | 69 passed. The one-time owner setup is a separate test, passed at server start |
-| Recording core | `cargo test -p capture-core`, `clippy`, `fmt` | 11 passed, clean |
+| Web unit tests, types, style | `npm run test`, `typecheck`, `lint`, `build` | 29 passed, clean |
+| Browser: seven workflows, WCAG 2 AA in both themes and at each width, every button on 47 screens, keyboard, offline | `npx playwright test` | 70 passed. The one-time owner setup is a separate test, passed at server start |
+| Recording, reminder and backup core | `cargo test -p capture-core`, `clippy`, `fmt` | 46 passed, clean. The same 46 pass as Windows programs under Wine |
+| Reminder dialog and startup entry | Small program with the same dialog, under Wine | Three buttons shown; entry quoted correctly |
+| Backup made, downloaded and checked by the app's own code against the real API | tests/e2e/desktop.spec.ts | Passed |
 | Windows app | `cargo clippy --target x86_64-pc-windows-gnu`, `tauri build --bundles nsis` | Clean; installer built |
 | Interrupted recording upload against the real API | tests/e2e/desktop.spec.ts | Passed, checksum matched |
-| Clean installation, restart, backup, restore, key change | `python tests/install.py <folder>` | 9 of 9 checks |
+| Clean installation, restart, backup, restore, key change | `python tests/install.py <folder>` | 10 of 10 checks. It now restores a backup that was downloaded as the Windows app does |
 | Restore drill inside the app | `ops.restore_drill` | Passed |
 | Stopping worker noticed by `stratum.sh up` | Worker broken on purpose | Noticed |
 | Published API contract | `stratum openapi` and `git diff` | No difference |
@@ -91,6 +94,12 @@ Kept because automated tests with stand-ins had missed them.
 - ClamAV is required by default. New files wait until it is ready.
 - uv is installed from PyPI in the images, so a build does not depend on the GitHub container registry.
 - README.md is part of the original pack and is unchanged, so it still calls the repository a specification.
+
+- Backups for a computer reuse the archive format, job and `backup_runs` table. No migration was needed: checked copies are listed in the existing `verification` field.
+- A second backup request joins the one that is running. On the server, backups for a computer have their own limit of 3, so they never push out the 14 scheduled ones.
+- The reminder is a native dialog, not a notification, because Windows can hide notifications. Closing it means Later. It waits while a meeting is being recorded.
+- The app stays near the clock instead of using a scheduled task, and compares clock times, so sleep and clock changes need no special case.
+- A backup finished before the reminder time does not cancel that day's reminder. One finished after it does.
 
 ## Known limits
 - "Connected subscription" AI is reported as unavailable: no provider offers an official route. Copying approved text by hand is built.

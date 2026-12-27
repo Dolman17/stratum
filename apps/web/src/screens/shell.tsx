@@ -65,6 +65,12 @@ export function Shell({ children }: { children: ReactNode }) {
     }).then((f) => { if (gone) f(); else off = f; });
     return () => { gone = true; off(); };
   }, [toast, go, canWrite]);
+  useEffect(() => {
+    let off = () => {};
+    let gone = false;
+    void desktop.on<string>("open", (path) => go(path)).then((f) => { if (gone) f(); else off = f; });
+    return () => { gone = true; off(); };
+  }, [go]);
   const signOut = async () => {
     try { await (desktop.available ? desktop.call("sign_out") : post("/auth/logout")); window.location.assign("/"); } catch (e) { toast(explain(e), true); }
   };

@@ -16,10 +16,14 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 capture-core = { path = "../capture-core" }
 cpal = "0.18"
+jiff = { version = "1", features = ["serde"] }
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"

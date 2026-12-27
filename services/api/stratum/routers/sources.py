@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -15,7 +14,7 @@ from .. import models as m
 from .. import storage
 from ..config import get_settings
 from ..context import Context, Ctx
-from ..crud import Page, Resource, paginate, read_schema
+from ..crud import Page, Resource, byte_range, paginate, read_schema
 from ..errors import ApiError, conflict, invalid
 from ..jobs import enqueue
 from ..services import evidence, ingestion, workflow
@@ -275,15 +274,7 @@ def content(id: uuid.UUID, request: Request, ctx: Context, download: bool = Fals
     version = _version(ctx, id)
     if not ingestion.usable(version):
         raise conflict("quarantined", "This file is quarantined until it passes the malware scan")
-    start, end, status = 0, version.size, 200
-    found = re.fullmatch(r"bytes=(\d*)-(\d*)", request.headers.get("range", ""))
-    if found and any(found.groups()):
-        a, b = found.groups()
-        start = int(a) if a else max(0, version.size - int(b))
-        end = min(version.size, int(b) + 1) if a and b else version.size
-        if start >= version.size or start >= end:
-            raise ApiError(416, "range", "That part of the file does not exist")
-        status = 206
+    start, end, status = byte_range(request.headers.get("range"), version.size)
     if start == 0:
         ctx.audit("source.downloaded" if download else "source.streamed", version)
         ctx.db.commit()

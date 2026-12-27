@@ -4,6 +4,7 @@ The folder is a fresh clone where `infra/stratum.sh setup` and `up` have run wit
 Use a throwaway project: this creates an owner and a synthetic client. It removes only the second project that it makes itself.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -130,10 +131,20 @@ def main() -> None:
     assert client["id"] in json.dumps(again.call("GET", "/clients"))
     passed("everything is still there after a restart")
 
-    made = json.loads(compose(FOLDER, "exec", "-T", "api", "stratum", "backup").splitlines()[-1])
+    # As the Windows app does it: ask, wait, download in parts through the web server, and compare with the recorded hash.
+    job = again.call("POST", "/ops/backups/copies")["job_id"]
+    until("the server makes a backup", lambda: again.call("GET", f"/ops/backups/copies/{job}")["status"] == "succeeded", 120)
+    made = again.call("GET", f"/ops/backups/copies/{job}")["backup"]
+    part = 1 << 20
+    copy = b"".join(again.call("GET", f"/ops/backups/{made['id']}/archive", headers={"Range": f"bytes={n}-{min(n + part, made['size']) - 1}"}).content for n in range(0, made["size"], part))
+    assert hashlib.sha256(copy).hexdigest() == made["sha256"]
+    passed("a backup downloaded in parts through the web server matches its recorded hash")
     second = FOLDER.parent / f"{FOLDER.name}-restored"
     shutil.rmtree(second, ignore_errors=True)
     shutil.copytree(FOLDER, second, ignore=shutil.ignore_patterns("node_modules", ".venv", "target"))
+    for old in (second / "backups").glob("stratum-*.tar"):
+        old.unlink()
+    (second / "backups" / made["filename"]).write_bytes(copy)  # Only the downloaded file is restored.
     if os.geteuid() == 0:  # As in setup: the folders belong to the user inside the containers.
         for path in (second / "backups", *(second / "backups").iterdir()):
             os.chown(path, int(env["STRATUM_UID"]), int(env["STRATUM_GID"]))
@@ -148,7 +159,7 @@ def main() -> None:
         restored.sign_in(secret)
         body = restored.http.get(f"/api/v1/source-versions/{version}/content", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in restored.cookies.items())})
         assert body.content == word and '"valid": true' in report
-        passed("a backup restored into a second, empty project: same file, valid audit chain")
+        passed("the downloaded backup restored into a second, empty project: same file, valid audit chain")
         refused = subprocess.run(["infra/stratum.sh", "restore", f"backups/{made['filename']}"], cwd=second, capture_output=True, text=True)
         assert refused.returncode and "never overwritten" in refused.stderr
         passed("restoring over existing data is refused")
