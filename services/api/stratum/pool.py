@@ -111,6 +111,8 @@ def _who(work: Any) -> dict[str, Any]:
 
 
 monitor = PoolMonitor()
+# SQLAlchemy names a pool's log after its class. As part of "stratum" it would report every connection that it opens.
+logging.getLogger(f"{__name__}.MonitoredPool").setLevel(logging.WARNING)
 
 
 class MonitoredPool(QueuePool):

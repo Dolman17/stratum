@@ -38,6 +38,9 @@ def prepare(port: int = 5432, **env: str) -> None:
     with psycopg.connect(host=HOST, port=port, user=USER, password=PASSWORD, dbname="postgres", autocommit=True) as c:
         c.execute(f'DROP DATABASE IF EXISTS "{DATABASE}" WITH (FORCE)')
         c.execute(f'CREATE DATABASE "{DATABASE}"')
+    from stratum.db import identify
+
+    identify("api")  # The limits on requests apply to the API alone.
     config = Config()
     config.set_main_option("script_location", str(ROOT / "services/api/migrations"))
     command.upgrade(config, "head")
