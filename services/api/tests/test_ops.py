@@ -31,7 +31,7 @@ def old(owner, world, db, work):
 
 def test_purge_previews_needs_approval_and_removes_file_and_text(owner, world, old, db):
     plan = owner.get("/ops/retention/preview")
-    assert [x["title"] for x in plan["remove"]] == ["old.txt"]
+    assert [x["title"] for x in plan["remove"] if x["kind"] == "source"] == ["old.txt"]
     pointer = db.get(m.SourceVersion, uuid.UUID(old)).pointer
     db.commit()
     a = owner.post("/ops/retention/request")

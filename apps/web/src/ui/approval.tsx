@@ -3,11 +3,12 @@ import { patch, post, type S } from "@/lib/api";
 import { useAct, useGet, useSession, useToast } from "@/lib/data";
 import { bytes, dateTime, label, money } from "@/lib/format";
 import { FormBtn, type FieldDef } from "./form";
-import { Act, Btn, Facts, Load, Note, Status } from "./kit";
+import { Act, Btn, Dialog, Facts, Load, Note, Status } from "./kit";
 
 const ACTIONS: Record<string, { ask: string; go: string; done: string }> = {
   "email.send": { ask: "Send this email", go: "Send now", done: "Email queued for sending" }, "document.publish": { ask: "Publish this file to Dropbox", go: "Publish now", done: "Publishing" },
-  "ai.disclose": { ask: "Send this text to an outside AI provider", go: "Send to provider", done: "Sent to the provider" }, "retention.purge": { ask: "Permanently remove these files", go: "Remove now", done: "Files removed" },
+  "ai.disclose": { ask: "Send this text to an outside AI provider", go: "Send to provider", done: "Sent to the provider" }, "retention.purge": { ask: "Permanently remove these records", go: "Remove now", done: "Records removed" },
+  "record.erase": { ask: "Permanently remove this record", go: "Remove now", done: "Permanently removed" },
 };
 export const actionName = (a: string) => ACTIONS[a]?.ask ?? label(a.replace(".", " "));
 
@@ -18,7 +19,7 @@ function Value({ v }: { v: unknown }) {
 }
 
 /** Shows exactly what will leave Stratum. Approval covers this content only, and works once. */
-export function ApprovalCard({ approval: a, close }: { approval: S["ApprovalDetail"]; close?: () => void }) {
+export function ApprovalCard({ approval: a, close, onDone }: { approval: S["ApprovalDetail"]; close?: () => void; onDone?: () => void }) {
   const { owner } = useSession();
   const act = useAct();
   const live = a.status === "pending" || a.status === "approved";
@@ -30,7 +31,7 @@ export function ApprovalCard({ approval: a, close }: { approval: S["ApprovalDeta
       <p className="mt-3 text-muted">{live ? `Expires ${dateTime(a.expires_at)}. ` : ""}Content fingerprint <span className="font-mono text-xs">{a.payload_hash.slice(0, 16)}</span></p>
       {a.status === "pending" && (owner ? (
         <div className="mt-4 flex flex-wrap gap-2">
-          <Btn kind="primary" onClick={async () => { if (await act(async () => { await post("/approvals/{id}/decide", { id: a.id }, { approve: true, payload_hash: a.payload_hash }); await post("/approvals/{id}/execute", { id: a.id }); }, words?.done)) close?.(); }}>Approve and {words?.go.toLowerCase().replace(" now", "") ?? "continue"}</Btn>
+          <Btn kind="primary" onClick={async () => { if (await act(async () => { await post("/approvals/{id}/decide", { id: a.id }, { approve: true, payload_hash: a.payload_hash }); await post("/approvals/{id}/execute", { id: a.id }); }, words?.done)) { close?.(); onDone?.(); } }}>Approve and {words?.go.toLowerCase().replace(" now", "") ?? "continue"}</Btn>
           <Act run={() => post("/approvals/{id}/decide", { id: a.id }, { approve: true, payload_hash: a.payload_hash })} done="Approved">Approve only</Act>
           <Act kind="danger" run={() => post("/approvals/{id}/decide", { id: a.id }, { approve: false, payload_hash: a.payload_hash }).then(close)} done="Rejected">Reject</Act>
         </div>
@@ -78,4 +79,17 @@ export function DraftCard({ draft: d, files = [] }: { draft: S["DraftDetail"]; f
       {(asked || approval.data) && d.approval_id && !["sent", "sending"].includes(d.status) && <div className="mt-4"><Load q={approval}>{(a) => <ApprovalCard approval={a} />}</Load>{editable && <FormBtn wide kind="quiet" text="Change the draft" title="Edit draft" action="Save draft" done="Draft saved. It needs approval again" intro="Any change cancels the approval." initial={d} fields={draftFields(files)} save={(v) => patch("/drafts/{id}", { id: d.id }, unpack(v) as never, d.version)} />}</div>}
     </article>
   );
+}
+
+/** Asks for permanent removal. The preview lists everything that goes, and nothing is removed until it is approved. */
+export function EraseBtn({ kind, id, name, onDone }: { kind: string; id: string; name: string; onDone?: () => void }) {
+  const act = useAct();
+  const [approval, setApproval] = useState<S["ApprovalDetail"] | null>(null);
+  return (<>
+    <Btn kind="danger" aria-label={`Remove permanently: ${name}`} onClick={async () => { await act(async () => setApproval(await post("/ops/erase/request", undefined, { kind, id }))); }}>Remove permanently</Btn>
+    {approval && <Dialog wide title="Approve permanent removal" onClose={() => setApproval(null)}>
+      <p className="mb-4 max-w-[65ch]">This cannot be undone. Check the list before you approve it.</p>
+      <ApprovalCard approval={approval} close={() => setApproval(null)} onDone={onDone} />
+    </Dialog>}
+  </>);
 }

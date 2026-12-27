@@ -184,6 +184,22 @@ infra/stratum.sh restore backups/stratum-20260101T090000Z-computer.tar
 ```
 Restore opens the file with the master key and checks every evidence file and the audit log. If the key is wrong or the file is damaged, it stops and says so.
 
+## Remove a record permanently
+Only the owner can do this, and it cannot be undone.
+- **A whole matter:** close it, then choose **Remove permanently** beside its details.
+- **One record:** archive it, then choose **Remove permanently** in Settings, Archived records.
+- **Everything that is due:** Settings, Retention and holds, **Check what is due**.
+
+Each one lists what would go and what would stay, and nothing is removed until you approve it. A legal hold stops it.
+
+Removed records can still be in three places:
+- **Backups.** The server keeps 14 nightly backups and 3 made for a computer. Copies on your computer stay for as long as you set in the Windows app. If you restore an older backup, remove the record again.
+- **Replies kept for repeated requests.** These are deleted after two days.
+- **Gmail, Dropbox and Teams.** Stratum removes only its own copy. Delete the originals there.
+
+## Find a person's data
+Settings, Retention and holds, **Find a person's data**. Enter every name, nickname, set of initials and email address. Read the results and the list under **Check these yourself** before you disclose anything, and search Gmail and Dropbox too.
+
 ## Upgrade and go back
 ```bash
 git pull

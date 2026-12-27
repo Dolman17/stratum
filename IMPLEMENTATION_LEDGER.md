@@ -1,6 +1,6 @@
 # Implementation ledger
 Status values: NOT_STARTED / IN_PROGRESS / TESTED / BLOCKED. TESTED means that automated tests pass on synthetic data. It does not mean ready for real client data.
-Branches `claude/stratum-build` and `claude/desktop-backup` (both merged), and `claude/integrations-in-app`. See [specification validation](docs/SPEC_VALIDATION.md), [decisions](docs/adr) and [threat model](docs/THREAT_MODEL.md).
+Branches `claude/stratum-build` and `claude/desktop-backup` and `claude/integrations-in-app` (all merged), and `claude/erase-and-find`. See [specification validation](docs/SPEC_VALIDATION.md), [decisions](docs/adr) and [threat model](docs/THREAT_MODEL.md).
 
 ## Where it stands
 Every module in the specification is built. What remains needs things that the build machine does not have: your accounts, your server with its graphics card, a real Windows computer, and your decisions on governance. Those are marked BLOCKED below and listed as steps in [LIVE_CHECKLIST.md](docs/LIVE_CHECKLIST.md).
@@ -31,10 +31,10 @@ Stages 2 to 9 were committed by subject from one tested tree. The full suite nee
 
 | Check | Command | Result |
 |---|---|---|
-| API, services, isolation, security | `pytest -q -n 4` with a real Whisper model | 197 passed |
+| API, services, isolation, security | `pytest -q -n 4` | 213 passed, 1 skipped: the test with a real Whisper model, which passed in the previous run and whose code is unchanged |
 | Python style and types | `ruff check services tests infra`, `mypy services/api/stratum services/worker` | Clean |
-| Web unit tests, types, style | `npm run test`, `typecheck`, `lint`, `build` | 33 passed, clean |
-| Browser: seven workflows, WCAG 2 AA in both themes and at each width, every button on 47 screens, keyboard, offline | `npx playwright test` | 73 passed. The one-time owner setup is a separate test, passed at server start |
+| Web unit tests, types, style | `npm run test`, `typecheck`, `lint`, `build` | 35 passed, clean |
+| Browser: seven workflows, WCAG 2 AA in both themes and at each width, every button on 47 screens, keyboard, offline | `npx playwright test` | 74 passed. The one-time owner setup is a separate test, passed at server start |
 | Recording, reminder and backup core | `cargo test -p capture-core`, `clippy`, `fmt` | 47 passed, clean |
 | Reminder dialog and startup entry | Small program with the same dialog, under Wine | Three buttons shown; entry quoted correctly |
 | Backup made, downloaded and checked by the app's own code against the real API | tests/e2e/desktop.spec.ts | Passed |
@@ -72,6 +72,8 @@ Stages 2 to 9 were committed by subject from one tested tree. The full suite nee
 | A19 Accessibility and screens | TESTED | quality.spec |
 | A20 Installation | TESTED for Compose. Windows installer (NSIS) installed, opened and removed on Windows Server; MSI built | tests/install.py |
 
+Permanent removal and the search for a person's data (ADR-0010) are TESTED with synthetic data, not yet used on a real installation.
+
 Release gates still open: live providers, Windows capture, GPU benchmark, governance sign-off, approved templates, verified legal sources and rates.
 
 ## Faults that real runs found
@@ -88,6 +90,7 @@ Kept because automated tests with stand-ins had missed them.
 | legislation.gov.uk: the date and pending changes were those of the whole Act, not the section | Read from the provision itself |
 | Restoring a backup failed for a database role without superuser rights | Extension comments are left out |
 | The worker could not start after a dependency was removed, and `stratum.sh up` still reported success | Dependency declared; restarting services are detected |
+| A Dropbox file removed under the retention schedule came back when Dropbox listed everything again | Removed files are skipped |
 | Connect did nothing in the Windows app: its window rightly refuses to leave Stratum, and Google refuses sign-in inside an app | The person's own browser opens. It ends on a page that needs no Stratum sign-in |
 
 ## Decisions not in the ADRs
@@ -109,6 +112,7 @@ Kept because automated tests with stand-ins had missed them.
 - Only the general worker may write to the folder of speech models.
 
 ## Known limits
+- A whole client cannot be removed in one step, and one person's details are not cut out of a record that is kept. See ADR-0010.
 - "Connected subscription" AI is reported as unavailable: no provider offers an official route. Copying approved text by hand is built.
 - Speakers are never guessed. The two recorded tracks are named after the device, not the person.
 - One recorded track holds about 5 hours at 48 kHz stereo.
