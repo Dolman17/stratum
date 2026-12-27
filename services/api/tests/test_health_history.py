@@ -119,6 +119,17 @@ def test_exhaustion_is_recorded_once_with_its_recovery(monkeypatch, db):
     assert one["ended_at"]
 
 
+def test_a_brief_burst_that_everyone_got_through_is_not_an_incident(monkeypatch, db):
+    db.rollback()
+    held = [database.engine().connect() for _ in range(16)]
+    for c in held:
+        c.close()
+    health.report()
+    assert health.incidents() == [] and health.pools()[0]["state"] == "exhausted"
+    health.report()
+    assert health.incidents() == [] and health.pools()[0]["state"] == "healthy"
+
+
 def test_old_and_excess_records_are_dropped(monkeypatch):
     now = 200 * 86400.0
     at(monkeypatch, now - 91 * 86400)

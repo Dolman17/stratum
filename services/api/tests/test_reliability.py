@@ -121,6 +121,28 @@ def test_poll_and_stream_refuse_an_ended_session(owner, db, change):
         assert "event: ended" in owner.get("/events?once=true").text
 
 
+def test_a_stream_survives_a_moment_without_the_database(owner, db, monkeypatch):
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from stratum.routers import operations
+
+    events(db, "job")
+    real, tries = operations._poll, []
+
+    def flaky(*a):
+        tries.append(1)
+        if len(tries) == 1:
+            raise PoolTimeout("full")
+        return real(*a)
+
+    async def soon(_):
+        return None
+
+    monkeypatch.setattr(operations, "_poll", flaky)
+    monkeypatch.setattr(operations.asyncio, "sleep", soon)
+    text_ = owner.get("/events?once=true&cursor=0").text
+    assert "waiting for the database" in text_ and "event: job" in text_
+
+
 # --- Lifecycle ---------------------------------------------------------------------------------------------------
 def test_saved_connection_details_do_not_need_a_second_connection(owner, checkouts):
     for path in ("/ai/providers", "/integrations", "/ops/status"):

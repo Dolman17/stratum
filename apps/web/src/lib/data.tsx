@@ -2,9 +2,10 @@ import { QueryClient, keepPreviousData, useQuery, useQueryClient } from "@tansta
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, get, type Data, type GetPath, type Params, type S } from "./api";
 import { desktop } from "./desktop";
+import { listen, poll, refresher, type Ask, type State } from "./live";
 
 export const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: (n, e) => e instanceof ApiError && e.offline && n < 2, networkMode: "always" }, mutations: { networkMode: "always" } },
+  defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: (n, e) => e instanceof ApiError && (e.offline || e.status === 503) && n < 2, retryDelay: (n, e) => Math.max(1000 * 2 ** n, e instanceof ApiError ? (e.retryAfter ?? 0) * 1000 : 0), networkMode: "always" }, mutations: { networkMode: "always" } },
 });
 
 export const useGet = <P extends GetPath>(path: P, params?: Params, options: { enabled?: boolean; poll?: number | false } = {}) =>
@@ -30,7 +31,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, set] = useState<Toast[]>([]);
   const push = useCallback((text: string, bad = false) => {
     const id = Date.now() + Math.random();
-    set((all) => [...all.slice(-3), { id, text, bad }]);
+    set((all) => [...all.filter((t) => t.text !== text).slice(-3), { id, text, bad }]);  // The same message is shown once.
     setTimeout(() => set((all) => all.filter((t) => t.id !== id)), bad ? 10_000 : 4_000);
   }, []);
   return (
@@ -77,54 +78,30 @@ export function useAct() {
   );
 }
 
-const TOPICS = ["ai_job", "bundle", "calendar", "capture", "document", "email", "intake", "job", "legal_change", "live", "matter", "meeting", "notification", "source", "sync"];
-
 // --- Live updates and connection state --------------------------------------------------------------------------
-export function useLive(enabled: boolean) {
+export function useLive(enabled: boolean): State {
   const cache = useQueryClient();
-  const [online, setOnline] = useState(navigator.onLine);
+  const [state, setState] = useState<State>(navigator.onLine ? "online" : "offline");
   useEffect(() => {
     if (!enabled) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void cache.invalidateQueries({ refetchType: "active" }), 400);
-    };
-    const up = () => { setOnline(true); refresh(); };
-    const down = () => setOnline(false);
+    const refresh = refresher(cache);
+    const report = { onState: setState, onEvents: refresh.events, onRecovered: refresh.all };
+    const live = desktop.available
+      ? poll({ ...report, ask: (cursor, signal) => get("/events/poll", { cursor }, signal) as unknown as ReturnType<Ask> })
+      : listen({ ...report, probe: () => get("/events/poll") });
+    const up = () => { setState("online"); refresh.all(); live.resume(); };
+    const down = () => { setState("offline"); live.pause(); };
+    if (!navigator.onLine) live.pause();
     window.addEventListener("online", up);
     window.addEventListener("offline", down);
-    let stop = () => {};
-    if (desktop.available) {
-      let cursor: number | undefined;
-      const poll = async () => {
-        try {
-          const r = (await get("/events/poll", { cursor })) as { cursor: number; events: unknown[] };
-          if (cursor !== undefined && r.events.length) refresh();
-          cursor = r.cursor;
-          setOnline(true);
-        } catch (e) {
-          if (e instanceof ApiError && e.offline) setOnline(false);
-        }
-      };
-      void poll();
-      const id = setInterval(() => void poll(), 5_000);
-      stop = () => clearInterval(id);
-    } else {
-      const source = new EventSource("/api/v1/events");
-      source.onopen = () => setOnline(true);
-      source.onerror = () => { if (!navigator.onLine || source.readyState === EventSource.CLOSED) setOnline(navigator.onLine); };
-      for (const topic of TOPICS) source.addEventListener(topic, refresh);
-      stop = () => source.close();
-    }
     return () => {
-      stop();
-      clearTimeout(timer);
+      live.stop();
+      refresh.stop();
       window.removeEventListener("online", up);
       window.removeEventListener("offline", down);
     };
   }, [enabled, cache]);
-  return online;
+  return state;
 }
 
 // --- Names --------------------------------------------------------------------------------------------------------

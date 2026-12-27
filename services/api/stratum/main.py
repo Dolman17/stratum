@@ -114,7 +114,7 @@ def create_app() -> FastAPI:
         return response
 
     app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                       allow_headers=["Authorization", "Content-Type", "If-Match", "Idempotency-Key", "X-Request-ID"], expose_headers=["Content-Disposition", "X-Request-ID"], max_age=600)  # fmt: skip
+                       allow_headers=["Authorization", "Content-Type", "If-Match", "Idempotency-Key", "X-Request-ID"], expose_headers=["Content-Disposition", "Retry-After", "X-Request-ID"], max_age=600)  # fmt: skip
     errors.install(app)
     api = APIRouter(prefix="/api/v1")
     api.include_router(health)

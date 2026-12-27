@@ -15,9 +15,15 @@ const NAV: [string, string, LucideIcon][] = [
 ];
 export const CATEGORIES = ["advice", "research", "meeting", "preparation", "drafting", "email", "travel", "admin"] as const;
 
+const TROUBLE = {
+  offline: "You are offline. You can read what is already on screen. Changes cannot be saved until the connection returns.",
+  unreachable: "The Stratum server cannot be reached, although this computer is online. You can read what is already on screen. Your connection will be checked again automatically.",
+  busy: "Stratum is temporarily unable to complete this request. Your connection will be checked again automatically.",
+};
+
 export function Shell({ children }: { children: ReactNode }) {
   const { me, refresh, owner, canWrite } = useSession();
-  const online = useLive(true);
+  const live = useLive(true);
   const wide = useWide(1024);
   const [open, setOpen] = useState(false);
   const [modal, setModal] = useState<"search" | "capture" | "bell" | "keys" | null>(null);
@@ -104,7 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <button className="btn btn-icon" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={17} aria-hidden /></button>
           </div>
         </div>
-        {!online && <div role="alert" className="flex items-center gap-2 border-b border-line bg-raised px-4 py-2 text-warn"><WifiOff size={15} aria-hidden />You are offline. You can read what is already on screen. Changes cannot be saved until the connection returns.</div>}
+        {live !== "online" && <div role="alert" className="flex items-center gap-2 border-b border-line bg-raised px-4 py-2 text-warn"><WifiOff size={15} className="shrink-0" aria-hidden />{TROUBLE[live]}</div>}
         <main id="main" ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">{children}</main>
       </div>
       {modal === "search" && <Palette close={() => setModal(null)} act={setModal} />}

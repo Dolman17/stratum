@@ -139,7 +139,7 @@ def report() -> None:
         timed_out, _memory.timeouts = monitor.timeouts - _memory.timeouts, monitor.timeouts
         own, now = _own(peak, timed_out), clock()
         if own["state"] == "exhausted" or _memory.components.get(f"pool:{database.SERVICE}"):
-            observe(f"pool:{database.SERVICE}", own["state"] != "exhausted", "Every database connection was in use", failures=1, clean=2)
+            observe(f"pool:{database.SERVICE}", own["state"] != "exhausted", "Every database connection was in use", failures=1 if timed_out else 2, clean=2)  # A full pool that nobody had to give up on is only worth noting if it lasts.
         sample = {"t": now, "p": own["process"], "u": own["recent_peak"], "c": own["capacity"], "x": timed_out}
         name = KEY + "pool:" + database.SERVICE
         try:

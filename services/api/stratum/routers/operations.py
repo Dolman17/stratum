@@ -24,7 +24,7 @@ from ..context import Context, Ctx, Db, Owner, load_session, token_hash
 from ..crud import IfMatch, Page, Resource, byte_range, check_version, paginate, read_schema
 from ..crypto import decrypt_bytes, encrypt_json
 from ..db import new_session
-from ..errors import ApiError, conflict, invalid, not_found
+from ..errors import ApiError, conflict, invalid, not_found, temporary
 from ..integrations import base, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
 from ..services import documents, erase, ops, schedule, sending, subject
@@ -616,7 +616,14 @@ async def events(request: Request, db: Db, last_event_id: Annotated[str | None, 
         yield f"retry: 3000\nid: {position}\nevent: ready\ndata: {{}}\n\n"
         idle = 0
         while not await request.is_disconnected():
-            found = await run_in_threadpool(_poll, user_id, session_id, position)
+            try:
+                found = await run_in_threadpool(_poll, user_id, session_id, position)
+            except Exception as exc:
+                if not temporary(exc):
+                    raise
+                yield ": waiting for the database\n\n"  # Kept open, so that every browser does not reconnect at once.
+                await asyncio.sleep(5)
+                continue
             if found is None:
                 yield "event: ended\ndata: {}\n\n"
                 return
