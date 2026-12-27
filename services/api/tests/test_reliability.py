@@ -190,6 +190,24 @@ def test_waiting_outside_never_commits_unfinished_work(owner, db):
         assert not s.in_transaction()
 
 
+def test_every_way_of_locking_a_record_keeps_it_locked(owner):
+    """A lock that ended early would let two people change the same record at once."""
+    ways = {
+        "get": lambda s: s.get(m.User, owner.user.id, with_for_update=True),
+        "refresh": lambda s: (s.commit(), s.refresh(s.get(m.User, owner.user.id), with_for_update=True)),
+        "query": lambda s: s.query(m.User).filter_by(id=owner.user.id).with_for_update().one(),
+        "update": lambda s: s.execute(m.User.__table__.update().values(display_name="Rowan")),
+        "text": lambda s: s.execute(text("SELECT 1 FROM users FOR UPDATE")),
+        "connection": lambda s: s.connection().execute(text("SELECT 1 FROM users FOR UPDATE")),
+    }
+    for name, lock in ways.items():
+        with database.new_session() as s, database.bound(s):
+            lock(s)
+            database.outside()
+            assert s.in_transaction(), name
+            s.rollback()
+
+
 def test_connections_return_after_errors(owner, checkouts, monkeypatch):
     from stratum.routers import work
 

@@ -61,9 +61,16 @@ def single(**connect_args: Any) -> Engine:
     return create_engine(get_settings().sqlalchemy_url, poolclass=NullPool, connect_args=_connect_args(**connect_args), hide_parameters=True)
 
 
+class StratumSession(Session):
+    def connection(self, *args: Any, **kw: Any) -> Any:
+        """What is done with the bare connection cannot be seen, so it counts as unfinished work. See outside()."""
+        self.info["unfinished"] = True
+        return super().connection(*args, **kw)
+
+
 @lru_cache
 def _factory() -> sessionmaker[Session]:
-    return sessionmaker(engine(), expire_on_commit=False)
+    return sessionmaker(engine(), class_=StratumSession, expire_on_commit=False)
 
 
 def new_session() -> Session:
