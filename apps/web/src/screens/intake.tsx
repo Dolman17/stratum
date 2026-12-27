@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { del, patch, post, type S } from "@/lib/api";
 import { useClients, useGet, useSession } from "@/lib/data";
 import { bytes, dateTime, label } from "@/lib/format";
+import { useAiDone } from "@/ui/ai";
 import { DraftCard, NewDraft } from "@/ui/approval";
 import { Field, Form, FormBtn } from "@/ui/form";
 import { Act, Dialog, Empty, Facts, Load, Note, PageHead, Section, Status } from "@/ui/kit";
@@ -76,7 +77,7 @@ function Thread({ t }: { t: S["ThreadOut"] }) {
           </Section>
         )}
         {t.suggested_reply && e.client_id && canWrite && !t.drafts.length && (
-          <Section title="Suggested reply"><Note>Written by the local AI model from this thread only. It may be wrong. Check it before use.</Note><p className="my-3 max-w-[72ch] whitespace-pre-wrap">{t.suggested_reply}</p><NewDraft text="Use as draft" scope={{ ...scope, ai_generated: true }} initial={{ ...reply, body: t.suggested_reply }} files={files} /></Section>
+          <Section title="Suggested reply"><Note>Written by AI from this thread only. It may be wrong. Check it before use.</Note><p className="my-3 max-w-[72ch] whitespace-pre-wrap">{t.suggested_reply}</p><NewDraft text="Use as draft" scope={{ ...scope, ai_generated: true }} initial={{ ...reply, body: t.suggested_reply }} files={files} /></Section>
         )}
       </div>
     </>
@@ -88,6 +89,7 @@ function AttachmentLink({ a }: { a: S["AttachmentOut"] }) {
 }
 
 function Context({ t }: { t: S["ThreadOut"] }) {
+  const reading = useAiDone("The local model is reading this thread");
   const e = t.email;
   const { canWrite } = useSession();
   const clients = useClients();
@@ -110,7 +112,7 @@ function Context({ t }: { t: S["ThreadOut"] }) {
         {e.duplicate_of_id && <p className="mt-2"><Link to={`/intake/${e.duplicate_of_id}`}>This may repeat an earlier thread</Link></p>}
         {canWrite && <div className="mt-3 flex flex-wrap gap-2">
           <FormBtn archive={["/intake", e.id, e.version]} text="Edit details" title="Edit details" action="Save details" done="Details saved" initial={e} fields={[{ name: "classification", label: "Type of enquiry" }, { name: "urgency", options: ["unknown", "low", "normal", "high"], required: true }]} save={(v) => patch("/intake/{id}", { id: e.id }, v, e.version)} />
-          <Act run={() => post("/intake/{id}/triage", { id: e.id })} done="The local model is reading this thread">Suggest type and reply</Act>
+          <Act run={() => post("/intake/{id}/triage", { id: e.id })} done={reading}>Suggest type and reply</Act>
           {e.status === "closed" ? <Act run={() => patch("/intake/{id}", { id: e.id }, { status: "triaged" }, e.version)} done="Thread reopened">Reopen</Act> : <Act run={() => patch("/intake/{id}", { id: e.id }, { status: "closed" }, e.version)} done="Thread closed">Close thread</Act>}
         </div>}
         {t.suggestion_job_id && <p className="mt-3"><Link to={`/ai/${t.suggestion_job_id}`}>See the AI suggestions</Link></p>}

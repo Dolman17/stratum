@@ -111,6 +111,8 @@ Kept because automated tests with stand-ins had missed them.
 - An AI key is saved only after the provider accepts it. That request lists models and sends no text.
 - The address of Ollama must be private or on the tailnet, because local AI needs no approval for each text.
 - Only the general worker may write to the folder of speech models.
+- One setting decides which AI every button uses. It can be an outside provider, so a server without a graphics card is usable. Each request still needs approval of its exact text, other people keep the local model, and Stratum never switches provider by itself.
+- A request longer than the length set for an outside model is refused, because some providers charge more for the whole request past a length.
 
 ## Known limits
 - A whole client cannot be removed in one step, and one person's details are not cut out of a record that is kept. See ADR-0010.

@@ -9,7 +9,7 @@ import { Commitments, Deadlines, Due, SUBTYPES, Tasks } from "@/ui/records";
 import { EraseBtn } from "@/ui/approval";
 import { eventFields, newest, Spine } from "@/ui/source";
 import { useState } from "react";
-import { runLocal } from "@/ui/ai";
+import { runAi, useAiDone } from "@/ui/ai";
 import { AdviceTab } from "./advice";
 import { Allegations, EvidenceTab, Findings } from "./evidence";
 import { AssignmentTab } from "./assignment";
@@ -72,6 +72,7 @@ function Workspace({ m }: { m: S["MatterOut"] }) {
 export type TabProps = { m: S["MatterOut"]; open: boolean };
 
 function Chronology({ m, open }: TabProps) {
+  const reading = useAiDone("The local model is reading the sources. See the AI workbench");
   const [history, setHistory] = useState(false);
   const [before, setBefore] = useState("");
   const q = useGet("/chronology", { matter_id: m.id, history: history || undefined, before: before ? `${before}T23:59:59Z` : undefined });
@@ -80,7 +81,7 @@ function Chronology({ m, open }: TabProps) {
     <>
       <div className="mb-6 flex flex-wrap items-center gap-4">
         {open && <FormBtn kind="primary" text="Add entry" title="Add to the chronology" action="Add entry" done="Entry added" creating initial={{ precision: "day", event_type: "event" }} fields={eventFields(sources)} save={async ({ source_id, ...v }) => post("/chronology", undefined, { ...v, matter_id: m.id, locator: {}, source_version_id: source_id ? await newest(source_id) : undefined } as never)} />}
-        <Act run={() => runLocal({ client_id: m.client_id, matter_id: m.id, task: "chronology", mode: "investigator", instruction: "List every dated event in the sources.", use_search: true })} done="The local model is reading the sources. See the AI workbench" disabled={!open || !sources.length}>Suggest entries from sources</Act>
+        <Act run={() => runAi({ client_id: m.client_id, matter_id: m.id, task: "chronology", mode: "investigator", instruction: "List every dated event in the sources.", use_search: true })} done={reading} disabled={!open || !sources.length}>Suggest entries from sources</Act>
         <label className="flex items-center gap-2"><input type="checkbox" className="accent-[var(--action)]" checked={history} onChange={(e) => setHistory(e.target.checked)} />Show replaced entries</label>
         <label className="flex items-center gap-2">Up to<input type="date" className="input !w-40" value={before} onChange={(e) => setBefore(e.target.value)} /></label>
       </div>

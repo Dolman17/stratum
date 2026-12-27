@@ -110,6 +110,13 @@ Permissions that Stratum asks for:
 
 **Anthropic or OpenAI (optional): Settings, AI and budget.** Choose **Add key**. Stratum asks the provider whether the key works, which sends no client text and costs nothing, and then saves it. Nothing else is sent until you approve the exact text, each time, and set a monthly limit. Without a key you can still copy approved text to a service by hand.
 
+To make every AI button use that provider, for example until the server has a graphics card:
+
+1. Under Models, add the provider's model with its prices in pounds, accept its terms and allow it. The context length is a limit: Stratum refuses longer requests.
+2. Choose **Change AI and budget**. Set the budget, allow the provider, confirm its terms, and set **AI for new requests** to it.
+
+You still approve the exact text of each request. Only the owner's requests go outside. Search and transcription stay on this server. To go back, set **AI for new requests** to the local model.
+
 **How secrets are kept.** They are encrypted with the master key, in the database and so in backups. They can be replaced or removed, but no page or address ever shows them again. The audit log records each change without the secret.
 
 **Settings made earlier in files** (`STRATUM_GOOGLE_CLIENT_ID` in `.env`, `infra/secrets/google_client_secret` and the others) still work. A value entered in the app is used instead, and Remove goes back to the file.

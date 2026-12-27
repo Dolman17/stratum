@@ -2,6 +2,7 @@ import { useState } from "react";
 import { patch, post, type S } from "@/lib/api";
 import { useAct, useClients, useGet, useSession } from "@/lib/data";
 import { dateTime, fromInput, label } from "@/lib/format";
+import { useAiDone } from "@/ui/ai";
 import { FormBtn } from "@/ui/form";
 import { Act, Btn, Load, Section, Status } from "@/ui/kit";
 
@@ -18,6 +19,7 @@ export function Captures() {
 }
 
 function Note({ c }: { c: S["stratum__crud__CaptureOut"] }) {
+  const reading = useAiDone("The local model is reading the note");
   const { canWrite } = useSession();
   const clients = useClients();
   const act = useAct();
@@ -39,7 +41,7 @@ function Note({ c }: { c: S["stratum__crud__CaptureOut"] }) {
       {canWrite && c.status !== "transcribing" && <div className="flex flex-wrap gap-2">
         {rows.length > 0 && <Btn kind="primary" disabled={!chosen.length} onClick={() => act(() => post("/captures/{id}/apply", { id: c.id }, { choices: chosen.map((r) => ({ type: r.type, text: r.text, date: r.date ? fromInput(`${r.date.slice(0, 10)}T09:00`) : null })) } as never), "Saved")}>Save ticked</Btn>}
         <Btn onClick={() => setRows([...rows, { type: "task", text: c.text.slice(0, 300), on: true }])}>Turn into a record</Btn>
-        {!rows.length && <Act run={() => post("/captures/{id}/suggest", { id: c.id })} done="The local model is reading the note">Suggest actions</Act>}
+        {!rows.length && <Act run={() => post("/captures/{id}/suggest", { id: c.id })} done={reading}>Suggest actions</Act>}
         <FormBtn archive={["/captures", c.id, c.version]} text="Edit" title="Edit note" action="Save note" done="Note saved" initial={c} fields={[{ name: "text", label: "Note", type: "textarea", required: true }, { name: "client_id", label: "Client", type: "client" }, { name: "matter_id", label: "Matter", type: "matter" }]} save={(v) => patch("/captures/{id}", { id: c.id }, v as never, c.version)} />
         <Act kind="quiet" run={() => post("/captures/{id}/dismiss", { id: c.id })} done="Note dismissed">Dismiss</Act>
       </div>}
