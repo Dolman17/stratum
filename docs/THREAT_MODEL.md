@@ -13,6 +13,7 @@
 | Unapproved or duplicated send | ADR-0006 | `test_approvals.py`, `test_gmail.py` |
 | Evidence tampering | Immutable versions, hash verification, audit chain | `test_evidence.py`, `test_ops.py` |
 | Lost or stolen disk or backup | Envelope encryption, encrypted backups, keys stored separately | `test_ops.py` |
+| Backup taken from a Windows computer, or altered there | Same encrypted archive, no key on the computer, owner only, SHA-256 checked before it counts as a backup, every request and outcome audited | `test_backup_copies.py`, `capture-core/tests/backup.rs` |
 | Secrets in logs | Redacting formatter; content is never logged | `test_security.py` |
 
 **Residual risks:** a compromised host exposes keys in memory; screen-capture exclusion is best effort; redaction cannot rule out re-identification, so manual review is mandatory; ClamAV misses novel malware.
