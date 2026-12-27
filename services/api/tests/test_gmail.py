@@ -246,3 +246,24 @@ def test_expired_connection_is_visible(replay, sync, owner, db):
     row = next(p for p in owner.get("/integrations") if p["provider"] == "google")["accounts"][0]
     assert row["status"] == "expired" and row["last_error"]
     assert uuid.UUID(row["id"])
+
+
+def test_an_erased_thread_stays_empty_but_a_new_reply_is_shown(gmail, sync, owner, world, db):
+    owner.post("/contacts", {"client_id": world.a["id"], "name": "Mara", "email": "mara@aldermill.example"})
+    gmail.add("m1", "Mara <mara@aldermill.example>", "Lateness", "Can you help with turnstone?", thread="t-1", attach=b"attached turnstone notes")
+    sync()
+    row = owner.get("/intake")["items"][0]
+    owner.post(f"/intake/{row['id']}/archive", version=row["version"])
+    a = owner.post("/ops/erase/request", {"kind": "intake", "id": row["id"]})
+    assert a["summary"]["removed"]["Email threads"] == 1 and "Lateness" in a["summary"]["files"]
+    owner.approve(a)
+    owner.post(f"/approvals/{a['id']}/execute")
+    gmail.expired = True  # Google lists every message again.
+    sync()
+    assert owner.get("/intake")["items"] == []
+    assert owner.post("/ops/subject-access", {"client_id": world.a["id"], "names": ["Lateness", "turnstone", "aldermill"]}) == [x for x in owner.post("/ops/subject-access", {"client_id": world.a["id"], "names": ["aldermill"]}) if x["kind"] in ("clients", "contacts")]
+    gmail.add("m2", "Mara <mara@aldermill.example>", "Re: Lateness", "One more question", thread="t-1")
+    sync()
+    back = owner.get("/intake")["items"]
+    assert [x["subject"] for x in back] == ["Re: Lateness"] and back[0]["status"] == "new"
+    assert "turnstone" not in str(owner.get(f"/intake/{row['id']}/thread"))

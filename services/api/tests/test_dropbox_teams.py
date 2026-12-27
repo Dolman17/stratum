@@ -5,6 +5,7 @@ import uuid
 
 import httpx
 import pytest
+from sqlalchemy import select, text
 from stratum import models as m
 from stratum.integrations.dropbox import content_hash
 from stratum.jobs import enqueue
@@ -78,6 +79,22 @@ def test_expired_cursor_relists_and_marks_missing(box):
     box.sync()
     box.reset, box.entries = True, [box.file("1", "/Clients/Alder/a.txt", "a1", b"one")]
     assert {s["title"]: s["state"] for s in box.sync()} == {"a.txt": "active", "b.txt": "missing"}
+
+
+def test_a_permanently_removed_file_does_not_come_back(box, owner, db):
+    box.entries = [box.file("1", "/Clients/Alder/policy.txt", "a1", b"one")]
+    box.sync()
+    owner.post("/retention-rules", {"category": "document", "days": 1, "basis": "Agreed", "enabled": True})
+    db.execute(text("UPDATE sources SET created_at = now() - interval '9 days'"))
+    db.commit()
+    a = owner.post("/ops/retention/request")
+    owner.approve(a)
+    owner.post(f"/approvals/{a['id']}/execute")
+    box.reset = True  # Dropbox lists everything again.
+    assert box.sync() == []
+    db.rollback()
+    kept = db.scalar(select(m.Source))
+    assert kept.state == "purged" and "policy" not in kept.title and kept.path is None
 
 
 def test_folders_of_two_clients_cannot_overlap(box, owner, world):

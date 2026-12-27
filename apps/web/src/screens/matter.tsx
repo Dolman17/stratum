@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { patch, post, type S } from "@/lib/api";
 import { useClients, useGet, useSession } from "@/lib/data";
 import { clock, date, dateTime, label } from "@/lib/format";
@@ -6,6 +6,7 @@ import { FormBtn, type FieldDef } from "@/ui/form";
 import { Act, Empty, Facts, Load, Section, Status, Tabs } from "@/ui/kit";
 import { Panes } from "@/ui/panes";
 import { Commitments, Deadlines, Due, SUBTYPES, Tasks } from "@/ui/records";
+import { EraseBtn } from "@/ui/approval";
 import { eventFields, newest, Spine } from "@/ui/source";
 import { useState } from "react";
 import { runLocal } from "@/ui/ai";
@@ -128,6 +129,7 @@ function Context({ m, open }: TabProps) {
   const { canWrite, owner } = useSession();
   const people = useGet("/participants", { matter_id: m.id, limit: 100 });
   const stages = useGet("/matters/{id}/stages", { id: m.id });
+  const navigate = useNavigate();
   const small = (t: string) => <span className="text-sm">{t}</span>;
   return (
     <div className="px-4 pb-6 pt-2">
@@ -163,6 +165,7 @@ function Context({ m, open }: TabProps) {
           </div>
         )}
         {owner && <Hold m={m} />}
+        {owner && m.status === "closed" && <div className="mt-3"><EraseBtn kind="matters" id={m.id} name={m.title} onDone={() => navigate(m.type === "advisory" ? "/advisory" : m.type === "assignment" ? "/assignments" : "/cases")} /></div>}
       </Section>
     </div>
   );

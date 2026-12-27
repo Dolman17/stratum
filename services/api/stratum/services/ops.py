@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess  # noqa: S404
 import tarfile
@@ -15,7 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine, delete, func, or_, select, text, update
+from sqlalchemy import create_engine, delete, func, or_, select, text, true, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -23,9 +22,9 @@ from .. import approvals, audit, crypto, storage
 from .. import models as m
 from ..config import get_settings
 from ..context import Ctx
-from ..errors import ApiError, conflict
+from ..errors import conflict
 from ..jobs import Permanent, enqueue, heartbeat, job, set_purge_mode
-from .clock import today
+from . import erase
 
 GATES = {
     "authorisation": "Written authorisation for personal self-hosted processing", "roles": "Controller and processor roles, and contracts", "lawful_basis": "Lawful basis and special-category conditions",
@@ -141,22 +140,36 @@ def preview(db: Session) -> dict[str, Any]:
                 reason = "Legal hold"
             elif linked and db.scalar(select(m.Matter.id).where(m.Matter.id.in_(linked), m.Matter.status != "closed").limit(1)):
                 reason = "Used in an open matter"
+            elif rule.category == "closed_matter" and db.scalar(select(m.Matter.id).where(m.Matter.id.in_(linked), m.Matter.closed_at >= cutoff).limit(1)):
+                reason = "Used in a matter that is not due yet"
+            elif db.scalar(select(m.ClientPolicyVersion.id).join(m.SourceVersion, m.SourceVersion.id == m.ClientPolicyVersion.source_version_id).where(m.SourceVersion.source_id == s.id).limit(1)):
+                reason = "A client policy"
             elif rule.category != "closed_matter" and db.scalar(select(m.EvidenceLink.id).join(m.SourceVersion, m.SourceVersion.id == m.EvidenceLink.source_version_id).where(m.SourceVersion.source_id == s.id).limit(1)):
                 reason = "Cited as evidence"
             item = {"kind": "source", "id": str(s.id), "title": s.title, "rule": rule.category, "client_id": str(s.client_id) if s.client_id else None, "reason": reason}
             (keep if reason else remove).append(item)
+        if rule.category == "closed_matter":
+            for x in db.scalars(select(m.Matter).where(m.Matter.status == "closed", m.Matter.closed_at < cutoff, m.Matter.client_id == rule.client_id if rule.client_id else true())):
+                if rule.client_id is None and ("closed_matter", x.client_id) in own:
+                    continue
+                p = erase.plan(db, "matters", x)
+                why = erase.blocked(db, p)
+                if why and (x.client_id in clients or x.id in matters):
+                    why = "Legal hold"
+                (keep if why else remove).append({"kind": "matter", "id": str(x.id), "title": f"{x.reference} {x.title}: the case record and everything typed in it", "rule": rule.category,
+                                                  "client_id": str(x.client_id), "reason": why, "digest": p.digest()})  # fmt: skip
     return {"remove": sorted(remove, key=lambda x: (x["kind"], x["id"])), "keep": keep, "backup_note": "Backups made before the purge keep these files until they expire under the backup schedule."}
 
 
 def purge_payload(plan: dict[str, Any]) -> dict[str, Any]:
-    return {"remove": [[x["kind"], x["id"]] for x in plan["remove"]]}
+    return {"remove": [[x["kind"], x["id"], *([x["digest"]] if "digest" in x else [])] for x in plan["remove"]]}
 
 
 def request_purge(ctx: Ctx) -> tuple[m.Approval, dict[str, Any]]:
     plan = preview(ctx.db)
     if not plan["remove"]:
         raise conflict("nothing_to_purge", "No records are due for deletion")
-    row = approvals.request(ctx, "retention.purge", "all", purge_payload(plan), {"count": len(plan["remove"]), "remove": plan["remove"][:500]}, None)
+    row = approvals.request(ctx, "retention.purge", "all", purge_payload(plan), {"count": len(plan["remove"]), "remove": [{k: v for k, v in x.items() if k != "digest"} for x in plan["remove"][:500]]}, None)
     return row, plan
 
 
@@ -165,7 +178,8 @@ def purge(ctx: Ctx, approval_id: uuid.UUID) -> m.PurgeRun:
     ctx.require_owner()
     db = ctx.db
     plan = preview(db)
-    approvals.consume(db, approval_id, "retention.purge", "all", purge_payload(plan))
+    used = approvals.consume(db, approval_id, "retention.purge", "all", purge_payload(plan))
+    used.summary = {"count": len(plan["remove"])}  # The names go with the records.
     set_purge_mode(db)
     pointers: list[str] = []
     for x in plan["remove"]:
@@ -175,9 +189,15 @@ def purge(ctx: Ctx, approval_id: uuid.UUID) -> m.PurgeRun:
                 pointers.append(e.pointer)
                 db.delete(e)
             continue
+        if x["kind"] == "matter":
+            continue
         s = db.get(m.Source, uuid.UUID(x["id"]))
         if s:
-            pointers += _purge_source(db, s)
+            pointers += purge_source(db, s)
+    db.flush()
+    for x in plan["remove"]:  # After the files, which may be shared between two matters that are both due.
+        if x["kind"] == "matter" and (matter := db.get(m.Matter, uuid.UUID(x["id"]))):
+            pointers += erase.apply(db, erase.plan(db, "matters", matter))
     run = m.PurgeRun(approval_id=approval_id, manifest={"removed": [{k: x[k] for k in ("kind", "id", "rule", "client_id")} for x in plan["remove"]]}, status="completed", completed_at=m.now())
     db.add(run)
     db.flush()
@@ -188,7 +208,7 @@ def purge(ctx: Ctx, approval_id: uuid.UUID) -> m.PurgeRun:
     return run
 
 
-def _purge_source(db: Session, s: m.Source) -> list[str]:
+def purge_source(db: Session, s: m.Source, label: str = "[Removed under the retention schedule]") -> list[str]:
     """Remove content and every index of it. A tombstone row stays, so the deletion itself can be shown."""
     V = m.SourceVersion
     versions = list(db.scalars(select(V).where(V.source_id == s.id)))
@@ -218,7 +238,7 @@ def _purge_source(db: Session, s: m.Source) -> list[str]:
         if keep:
             raise conflict("policy_in_use", f"“{s.title}” is a client policy or template. Archive that record before purging")
         db.execute(delete(V).where(V.id.in_(ids)))
-    s.state, s.title, s.path = "purged", "[Removed under the retention schedule]", None
+    s.state, s.title, s.path = "purged", label, None
     return pointers
 
 
@@ -430,27 +450,3 @@ def maintenance(db: Session, row: m.Job) -> dict[str, Any]:
         if path.is_file() and path.stat().st_mtime < stale:
             path.unlink(missing_ok=True)
     return {"done": True}
-
-
-# --- Subject access ---------------------------------------------------------------------------------------------
-def subject_search(ctx: Ctx, client_id: uuid.UUID, names: list[str]) -> list[dict[str, Any]]:
-    """Find passages that mention a person, with other people's names masked for review."""
-    from ..ai.redaction import Redactor, known_names
-
-    ctx.full_client(client_id)
-    ctx.require_owner()
-    names = [n.strip() for n in names if len(n.strip()) >= 3]
-    if not names:
-        raise ApiError(422, "invalid", "Enter the person's name or email address", {"names": "Required"})
-    own = {n.lower() for n in names}
-    others = [(n, k) for n, k in known_names(ctx.db, client_id) if k == "PERSON" and n.lower() not in own and not any(n.lower() in o or o in n.lower() for o in own)]
-    redact = Redactor(others)
-    pattern = re.compile("|".join(re.escape(n) for n in names), re.I)
-    out = []
-    stmt = select(m.SourceChunk, m.SourceVersion, m.Source).join(m.SourceVersion, m.SourceVersion.id == m.SourceChunk.source_version_id).join(m.Source, m.Source.id == m.SourceVersion.source_id)
-    stmt = stmt.where(m.SourceChunk.client_id == client_id, or_(*(m.SourceChunk.text.icontains(n, autoescape=True) for n in names))).order_by(m.Source.title, m.SourceVersion.number, m.SourceChunk.ordinal).limit(2000)
-    for c, v, s in ctx.db.execute(stmt):
-        out.append({"id": str(c.id), "source": f"{s.title} (version {v.number})", "page": c.page, "text": redact(c.text), "mentions": len(pattern.findall(c.text)), "third_parties_masked": bool(redact.map)})
-    for e in ctx.db.scalars(select(m.ChronologyEvent).where(m.ChronologyEvent.client_id == client_id, or_(*(m.ChronologyEvent.text.icontains(n, autoescape=True) for n in names)))):
-        out.append({"id": str(e.id), "source": f"Chronology, {today(e.occurred_at).isoformat()}", "page": None, "text": redact(e.text), "mentions": len(pattern.findall(e.text)), "third_parties_masked": True})
-    return out

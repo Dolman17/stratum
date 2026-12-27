@@ -12,6 +12,8 @@
 | SSRF via research URLs | Host allowlist, HTTPS only, resolved address must be public, redirects re-checked | `test_legal.py` |
 | Unapproved or duplicated send | ADR-0006 | `test_approvals.py`, `test_gmail.py` |
 | Evidence tampering | Immutable versions, hash verification, audit chain | `test_evidence.py`, `test_ops.py` |
+| Records kept too long, or removed by mistake | Whole matter removable; exact list approved by the owner; holds block it; synchronisation does not bring it back | `test_erase.py`, `test_gmail.py`, `test_dropbox_teams.py` |
+| Personal data missed in an access request | Every text field searched by default; unreadable files and recordings listed | `test_erase.py` |
 | Lost or stolen disk or backup | Envelope encryption, encrypted backups, keys stored separately | `test_ops.py` |
 | Backup taken from a Windows computer, or altered there | Same encrypted archive, no key on the computer, owner only, SHA-256 checked before it counts as a backup, every request and outcome audited | `test_backup_copies.py`, `capture-core/tests/backup.rs` |
 | Integration secrets read from the database, a page or the audit log | Encrypted with the master key; never returned; owner only | `test_connections.py`, `tests/install.py` |

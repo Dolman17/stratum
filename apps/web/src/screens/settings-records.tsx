@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { get, patch, post, put, raw, type ApiError, type S } from "@/lib/api";
 import { useAct, useClients, useGet, useSession } from "@/lib/data";
 import { date, dateTime, label } from "@/lib/format";
-import { ApprovalCard } from "@/ui/approval";
+import { ApprovalCard, EraseBtn } from "@/ui/approval";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Dialog, Empty, Load, Note, Section, Status } from "@/ui/kit";
 
@@ -53,12 +54,30 @@ export function Retention() {
   );
 }
 
-type Found = { id: string; source: string; page: number | null; text: string; mentions: number };
+type Found = { id: string; kind: string; source: string; page: number | null; text: string; linked: boolean; matter_id: string | null; meeting_id: string | null };
+type Gap = { id: string; title: string; version?: number; failed?: boolean };
+type Gaps = { files: Gap[]; recordings: Gap[]; matters: Gap[] };
 function SubjectAccess() {
-  const [rows, setRows] = useState<Found[] | null>(null);
+  const [found, setFound] = useState<{ rows: Found[]; gaps: Gaps } | null>(null);
+  const search = async (v: Record<string, unknown>) => {
+    const [rows, gaps] = await Promise.all([post("/ops/subject-access", undefined, v as never), post("/ops/subject-access/gaps", undefined, v as never)]);
+    setFound({ rows: rows as unknown as Found[], gaps: gaps as unknown as Gaps });
+  };
+  const list = (title: string, why: string, items: Gap[], to: string) => items.length > 0 && (
+    <div className="mb-4"><h4 className="font-medium">{title} ({items.length})</h4><p className="text-muted">{why}</p><ul className="list-disc pl-5">{items.map((x) => <li key={`${x.id}${x.version ?? ""}`}><Link to={`${to}/${x.id}`}>{x.title}</Link>{x.failed && " (could not be read)"}</li>)}</ul></div>
+  );
   return (
-    <Section title="Subject access requests" action={<FormBtn text="Find a person's data" title="Find a person's data" action="Find records" fields={[{ name: "client_id", label: "Client", type: "client", required: true }, { name: "names", label: "Names to look for", type: "tags", required: true, hint: "Include initials, nicknames and former names. Separate with commas." }]} save={async (v) => setRows((await post("/ops/subject-access", undefined, v as never)) as unknown as Found[])} />}>
-      {rows === null ? <p className="max-w-[72ch] text-muted">Lists every passage in one client's records that names the person. Other people's names are masked, but you must check the result before you disclose it.</p> : rows.length === 0 ? <Empty>No record names that person.</Empty> : <ul className="rows">{rows.map((r) => <li key={r.id} className="py-3"><strong className="font-medium">{r.source}{r.page && `, page ${r.page}`}</strong><p className="prose !text-[15px] whitespace-pre-wrap">{r.text}</p></li>)}</ul>}
+    <Section title="Subject access requests" action={<FormBtn text="Find a person's data" title="Find a person's data" action="Find records" fields={[{ name: "client_id", label: "Client", type: "client", required: true }, { name: "names", label: "Names to look for", type: "tags", required: true, hint: "Include initials in capitals, nicknames, former names and email addresses. Separate with commas." }]} save={search} />}>
+      {found === null ? <p className="max-w-[72ch] text-muted">Lists every record of one client that names the person or is linked to them. Other people's names are masked, but you must check the result before you disclose it.</p> : (<>
+        <h3 className="mb-1">Records found ({found.rows.length})</h3>
+        {found.rows.length === 0 ? <Empty>No record names that person.</Empty> : <ul className="rows mb-5">{found.rows.map((r) => { const to = r.meeting_id ? `/meetings/${r.meeting_id}` : r.matter_id ? `/matters/${r.matter_id}` : null; return <li key={`${r.kind}${r.id}${r.source}`} className="py-3"><strong className="font-medium">{r.source}{r.page && `, page ${r.page}`}</strong>{r.linked && <span className="text-muted"> (linked to them, without their name)</span>}<p className="prose !text-[15px] whitespace-pre-wrap">{r.text}</p>{to && <Link to={to}>{r.meeting_id ? "Open the meeting" : "Open the matter"}</Link>}</li>; })}</ul>}
+        <h3 className="mb-1">Check these yourself</h3>
+        {found.gaps.files.length + found.gaps.recordings.length + found.gaps.matters.length === 0 && <p className="mb-4 text-muted">Every file was read and every recording has a transcript.</p>}
+        {list("Matters they are part of", "Read these in full. Records may describe the person without naming them.", found.gaps.matters, "/matters")}
+        {list("Files that were not searched", "Stratum could not read these, or has not read them yet.", found.gaps.files, "/sources")}
+        {list("Recordings without a transcript", "Listen to these, or transcribe them and search again.", found.gaps.recordings, "/meetings")}
+        <p className="max-w-[72ch] text-muted">Also search your Gmail and Dropbox. Stratum holds only what it has brought in.</p>
+      </>)}
     </Section>
   );
 }
@@ -82,15 +101,20 @@ export function Audit() {
 const KINDS = [["clients", "Clients"], ["matters", "Matters"], ["meetings", "Meetings"], ["documents", "Documents"], ["tasks", "Tasks"], ["deadlines", "Deadlines"], ["commitments", "Commitments"], ["contacts", "Contacts"], ["participants", "People in matters"], ["allegations", "Allegations"], ["findings", "Findings"], ["evidence-links", "Evidence links"], ["evidence-gaps", "Evidence gaps"], ["questions", "Meeting questions"], ["advice", "Advice"], ["intake", "Messages"], ["drafts", "Email drafts"], ["notes", "Notes"], ["research", "Research"], ["policies", "Policies"], ["templates", "Templates"], ["legal-sources", "Legal sources"], ["time/entries", "Time entries"], ["captures", "Quick notes"], ["workflows", "Stages"], ["ai/models", "AI models"], ["retention-rules", "Retention rules"]] as const;
 type Old = { id: string; version: number; archived_at: string; client_id?: string | null; [k: string]: unknown };
 
+const named = (r: Old) => String(r.title ?? r.name ?? r.subject ?? r.question ?? r.text ?? r.description ?? r.quote ?? r.body ?? label(String(r.subtype ?? r.category ?? "Record"))).slice(0, 160);
+// Settings and shared material are not case records. A matter is removed from its own page once it is closed.
+const KEPT = new Set(["clients", "matters", "policies", "templates", "legal-sources", "workflows", "ai/models", "retention-rules"]);
+const ERASABLE = new Set<string>(KINDS.map(([k]) => k).filter((k) => !KEPT.has(k)));
+
 /** Archiving hides a record and keeps it. This page brings one back. */
 export function Archived() {
   const [kind, setKind] = useState<string>("matters");
   const clients = useClients();
-  const { canWrite } = useSession();
+  const { canWrite, owner } = useSession();
   const q = useQuery<Old[], ApiError>({ queryKey: ["archived", kind], queryFn: async ({ signal }) => ((await (await raw("GET", `/${kind}`, { params: { archived: true, limit: 200 }, signal })).json()) as { items: Old[] }).items });
   return (<>
-    <p className="mb-4 max-w-[72ch] text-muted">Archived records are hidden from lists and searches, but nothing is deleted. Only a retention rule that you approve can remove a file.</p>
+    <p className="mb-4 max-w-[72ch] text-muted">Archived records are hidden from lists and searches, but nothing is deleted until you approve its permanent removal.</p>
     <div className="mb-4 max-w-64"><Field def={{ name: "kind", label: "Show", options: KINDS, required: true }} value={kind} onChange={(v) => setKind(v as string)} /></div>
-    <Load q={q} empty={<Empty>Nothing of this kind is archived.</Empty>}>{(rows) => <ul className="rows max-w-4xl">{rows.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{String(r.title ?? r.name ?? r.subject ?? r.question ?? r.text ?? r.description ?? r.quote ?? r.body ?? label(String(r.subtype ?? r.category ?? "Record"))).slice(0, 160)}<span className="block text-muted">{r.client_id && `${clients.name(r.client_id)}, `}archived {dateTime(r.archived_at)}</span></span>{canWrite && <Act run={() => raw("POST", `/${kind}/{id}/archive`, { params: { id: r.id, restore: true }, version: r.version })} done="Restored">Restore</Act>}</li>)}</ul>}</Load>
+    <Load q={q} empty={<Empty>Nothing of this kind is archived.</Empty>}>{(rows) => <ul className="rows max-w-4xl">{rows.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><span>{named(r)}<span className="block text-muted">{r.client_id && `${clients.name(r.client_id)}, `}archived {dateTime(r.archived_at)}</span></span><span className="flex flex-wrap gap-2">{canWrite && <Act run={() => raw("POST", `/${kind}/{id}/archive`, { params: { id: r.id, restore: true }, version: r.version })} done="Restored">Restore</Act>}{owner && ERASABLE.has(kind) && <EraseBtn kind={kind} id={r.id} name={named(r)} />}</span></li>)}</ul>}</Load>
   </>);
 }

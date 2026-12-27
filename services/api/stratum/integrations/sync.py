@@ -16,7 +16,7 @@ from ..converter.core import html_text
 from ..errors import ApiError
 from ..events import emit
 from ..jobs import Permanent, Retry, enqueue, heartbeat, job
-from ..services import ingestion
+from ..services import erase, ingestion
 from . import dropbox, google, matching, microsoft
 from .base import Api, AuthExpired, CursorExpired, Forbidden, NotFound, OAuth, ProviderError, Temporary, require
 
@@ -99,6 +99,9 @@ def store_message(db: Session, account: m.IntegrationAccount, item: dict[str, An
         if rfc_id:
             twin = db.scalar(select(m.EmailMessage.email_id).where(m.EmailMessage.rfc_message_id == rfc_id, m.EmailMessage.email_id != thread.id).limit(1))
             thread.duplicate_of_id = twin
+    elif thread.archived_at and thread.subject == erase.ERASED:
+        # Its earlier messages were permanently removed. This is a new one, so the thread is shown again.
+        thread.archived_at, thread.subject, thread.status = None, subject, "sent" if outbound else "new"
     elif not outbound and thread.status in ("sent", "closed"):
         thread.status = "new"  # A reply reopens the thread.
     thread.participants = sorted(set(thread.participants) | set(sender + to + cc))
@@ -266,6 +269,9 @@ def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.C
         source = db.scalar(select(m.Source).where(m.Source.provider == "dropbox", m.Source.external_id == external))
         if source and source.client_id != root.client_id:
             stats["skipped"] += 1  # Moved between client folders at Dropbox: evidence never changes client by itself.
+            continue
+        if source and source.state == "purged":
+            stats["skipped"] += 1  # Permanently removed here. It does not come back because Dropbox still has it.
             continue
         if source and source.path != path:
             source.path, source.title = path, e["name"]

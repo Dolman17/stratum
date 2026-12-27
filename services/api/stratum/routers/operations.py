@@ -27,7 +27,7 @@ from ..db import new_session
 from ..errors import ApiError, conflict, invalid, not_found
 from ..integrations import base, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
-from ..services import documents, ops, schedule, sending
+from ..services import documents, erase, ops, schedule, sending, subject
 from .intake import ApprovalOut
 
 router = APIRouter()
@@ -246,6 +246,8 @@ def execute(id: uuid.UUID, ctx: Owner):
         result["status"] = ai.status
     elif row.action == "retention.purge":
         result["purge_run_id"] = str(ops.purge(ctx, row.id).id)
+    elif row.action == erase.ACTION:
+        result["purge_run_id"] = str(erase.execute(ctx, row).id)
     else:
         raise conflict("unknown_action", "This approval has no action to carry out")
     ctx.db.commit()
@@ -388,6 +390,19 @@ def retention_preview(ctx: Owner):
 @router.post("/ops/retention/request", response_model=ApprovalOut, status_code=201, tags=["ops"])
 def retention_request(ctx: Owner):
     row, _ = ops.request_purge(ctx)
+    ctx.db.commit()
+    return row
+
+
+class EraseIn(BaseModel):
+    kind: str = Field(max_length=40, description="The record's path, such as matters or notes")
+    id: uuid.UUID
+
+
+@router.post("/ops/erase/request", response_model=ApprovalOut, status_code=201, tags=["ops"])
+def erase_request(body: EraseIn, ctx: Owner):
+    """List everything that would be permanently removed with a closed matter or an archived record, for approval."""
+    row = erase.request(ctx, body.kind, body.id)
     ctx.db.commit()
     return row
 
@@ -554,10 +569,16 @@ class SubjectIn(BaseModel):
 @router.post("/ops/subject-access", response_model=list[dict[str, Any]], tags=["ops"])
 def subject_access(body: SubjectIn, ctx: Owner):
     """Find a person's data for a subject access request. Other people's names are masked for you to check."""
-    rows = ops.subject_search(ctx, body.client_id, body.names)
+    rows = subject.search(ctx, body.client_id, body.names)
     ctx.audit("subject_access.searched", None, client_id=body.client_id, details={"passages": len(rows)})
     ctx.db.commit()
     return rows
+
+
+@router.post("/ops/subject-access/gaps", response_model=dict[str, list[dict[str, Any]]], tags=["ops"])
+def subject_gaps(body: SubjectIn, ctx: Owner):
+    """Files and recordings that the search cannot read, and matters to read in full."""
+    return subject.gaps(ctx, body.client_id, body.names)
 
 
 # --- Live events ------------------------------------------------------------------------------------------------
