@@ -60,7 +60,7 @@ def _load(name: str, device: str, kind: str) -> Any:
         s = get_settings()
         local = s.whisper_model_dir / name if s.whisper_model_dir else None
         if not local or not (local / "model.bin").is_file():
-            raise Permanent(f"The transcription model “{name}” is not installed. The operator guide explains how to add it")
+            raise Permanent(f"The transcription model “{name}” is not installed. Download it in Settings, AI")
         _model = WhisperModel(str(local), device=device, compute_type=kind, cpu_threads=min(6, os.cpu_count() or 4), local_files_only=True)
         _key = (name, device, kind)
     return _model

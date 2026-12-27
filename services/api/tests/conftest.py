@@ -205,6 +205,7 @@ class FakeOllama:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.models = ["qwen2.5:7b", "bge-m3"]
         self.loaded: list[str] = []
+        self.pull: list[dict[str, Any]] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -233,6 +234,15 @@ class FakeOllama:
                         return self._send(*reply)
                     text = reply if isinstance(reply, str) else json.dumps(reply)
                     return self._send(200, {"message": {"content": text}, "prompt_eval_count": 10, "eval_count": 5, "done_reason": "stop"})
+                if self.path == "/api/pull":
+                    if outer.pull and outer.pull[-1].get("status") == "success":
+                        outer.models.append(body["model"])
+                    data = b"".join(json.dumps(x).encode() + b"\n" for x in outer.pull)
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return None
                 self._send(200, {})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

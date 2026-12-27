@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -12,11 +13,11 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Header, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 
-from .. import approvals, audit
+from .. import approvals, audit, connections
 from .. import models as m
 from ..config import get_settings
 from ..context import Context, Ctx, Db, Owner, load_session, token_hash
@@ -44,6 +45,10 @@ class ProviderOut(BaseModel):
     provider: str
     label: str
     configured: bool
+    source: Literal["app", "server"] | None
+    client_id: str | None
+    tenant: str | None
+    saved_at: datetime | None
     redirect_uri: str
     scope_sets: dict[str, list[str]]
     accounts: list[AccountOut]  # type: ignore[valid-type]
@@ -55,29 +60,63 @@ def integrations(ctx: Owner):
     for name in sync.STREAMS:
         o = sync.oauth_for(name)
         rows = ctx.db.scalars(select(m.IntegrationAccount).where(m.IntegrationAccount.provider == name, m.IntegrationAccount.archived_at.is_(None))).all()
-        out.append({"provider": name, "label": o.label, "configured": o.configured, "redirect_uri": o.redirect_uri, "scope_sets": o.scope_sets, "accounts": rows})
+        client = connections.oauth_client(name)
+        out.append({"provider": name, "label": o.label, "configured": client.source is not None, "source": client.source, "client_id": client.client_id, "tenant": client.tenant, "saved_at": client.saved_at, "redirect_uri": o.redirect_uri, "scope_sets": o.scope_sets, "accounts": rows})
     return out
+
+
+class SetupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    client_id: str = Field(min_length=1, max_length=300, pattern=r"^[\x21-\x7e]+$")
+    client_secret: str | None = Field(None, min_length=1, max_length=1000, description="Leave out to keep the saved one")
+    tenant: str | None = Field(None, max_length=100, description="Microsoft only")
+
+
+def _known(provider: str) -> str:
+    if provider not in sync.STREAMS:
+        raise invalid("Choose a listed provider", provider="Unknown")
+    return provider
+
+
+@router.put("/integrations/{provider}/setup", status_code=204, tags=["integrations"])
+def save_setup(provider: str, body: SetupIn, ctx: Owner) -> None:
+    """The secret is stored encrypted. It can be replaced or removed, but not read back."""
+    connections.save_oauth_client(ctx.db, _known(provider), body.client_id, body.client_secret, body.tenant)
+    ctx.audit("integration.setup_saved", None, details={"provider": provider, "client_id": body.client_id, "secret_replaced": body.client_secret is not None})
+    ctx.db.commit()
+
+
+@router.delete("/integrations/{provider}/setup", status_code=204, tags=["integrations"])
+def remove_setup(provider: str, ctx: Owner) -> None:
+    connections.forget_oauth_client(ctx.db, _known(provider))
+    ctx.audit("integration.setup_removed", None, details={"provider": provider})
+    ctx.db.commit()
 
 
 class ConnectIn(BaseModel):
     scope_set: str = "read"
+    desktop: bool = Field(False, description="Started in the Windows app, so the browser that finishes it may not be signed in")
 
 
 @router.post("/integrations/{provider}/connect", tags=["integrations"])
 def connect(provider: str, body: ConnectIn, ctx: Owner) -> dict[str, str]:
-    if provider not in sync.STREAMS:
-        raise invalid("Choose a listed provider", provider="Unknown")
-    url = base.start(ctx.db, sync.oauth_for(provider), body.scope_set, ctx.user.id)
+    url = base.start(ctx.db, sync.oauth_for(_known(provider)), body.scope_set, ctx.user.id, body.desktop)
     ctx.audit("integration.connect_started", None, details={"provider": provider, "scope_set": body.scope_set})
     ctx.db.commit()
     return {"url": url}
+
+
+FINISHED = """<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Stratum</title>
+<h1>{text}</h1><p>Return to the Stratum app. You can close this page.</p></html>"""
 
 
 @router.get("/integrations/callback", tags=["integrations"], response_class=RedirectResponse)
 def callback(request: Request, db: Db, state: str = "", code: str = "", error: str = ""):
     """The provider returns here. SameSite=Strict cookies are not sent on this navigation, so the one-use state identifies the person."""
 
-    def back(**query: str) -> RedirectResponse:
+    def back(**query: str) -> Response:
+        if state.startswith(base.FROM_APP):
+            return HTMLResponse(FINISHED.format(text=html.escape(query["error"] if "error" in query else f"{sync.oauth_for(query['connected']).label} is connected.")))
         return RedirectResponse(f"/settings/integrations?{urlencode(query)}", 303)
 
     row = db.scalar(select(m.OAuthState).where(m.OAuthState.state_hash == token_hash(state)).with_for_update())

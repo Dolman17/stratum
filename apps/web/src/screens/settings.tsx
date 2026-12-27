@@ -1,19 +1,20 @@
 import { useState, type ReactNode } from "react";
-import { NavLink, useParams, useSearchParams } from "react-router-dom";
+import { NavLink, useParams } from "react-router-dom";
 import { del, patch, post, put, type S } from "@/lib/api";
-import { useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
+import { useAct, useClients, useGet, useSession } from "@/lib/data";
 import { desktop } from "@/lib/desktop";
 import { bytes, dateTime, label } from "@/lib/format";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Dialog, Empty, Facts, Load, Note, PageHead, Section, Status } from "@/ui/kit";
 import { SetUpMfa } from "./auth";
+import { Connections } from "./connections";
 import { LocalBackups } from "./desktop-backups";
 import { Hotkeys, Leftovers } from "./desktop-settings";
 import { AiSettings } from "./settings-ai";
 import { Archived, Audit, Governance, Retention } from "./settings-records";
 
 const PARTS: readonly (readonly [string, string, () => ReactNode, boolean])[] = [
-  ["account", "Your account", () => <Account />, false], ["desktop", "Windows app", () => <Desktop />, false], ["integrations", "Connections", () => <Integrations />, true], ["ai", "AI and budget", () => <AiSettings />, true],
+  ["account", "Your account", () => <Account />, false], ["desktop", "Windows app", () => <Desktop />, false], ["integrations", "Connections", () => <Connections />, true], ["ai", "AI and budget", () => <AiSettings />, true],
   ["archived", "Archived records", () => <Archived />, false], ["system", "System health", () => <System />, true], ["jobs", "Background work", () => <Jobs />, true], ["schedules", "Schedules", () => <Schedules />, true], ["workflows", "Stages", () => <Workflows />, true],
   ["people", "People and access", () => <People />, true], ["governance", "Governance sign-off", () => <Governance />, true], ["retention", "Retention and holds", () => <Retention />, true], ["audit", "Audit log", () => <Audit />, true], ["backups", "Backups", () => <Backups />, true],
 ];
@@ -51,42 +52,6 @@ function Account() {
 
 function Desktop() {
   return desktop.available ? <><Hotkeys /><Leftovers /></> : <><p className="mb-3 max-w-[70ch]">The Windows app records the meeting sound and your microphone, gives you shortcuts that work in any program, and shows the private meeting panel. Install it on your Windows computer, enter this server's address, and approve the computer here.</p><NavLink className="btn" to="/device">Approve a computer</NavLink></>;
-}
-
-const SETS: Record<string, string> = { read: "Read only", send: "Read, and send approved email", write: "Read, and save approved files", transcripts: "Meeting transcripts" };
-function Integrations() {
-  const [params, setParams] = useSearchParams();
-  const q = useGet("/integrations");
-  const [runs, setRuns] = useState<string | null>(null);
-  const toast = useToast();
-  return (
-    <>
-      {params.get("connected") && <div className="mb-4"><Note>{label(params.get("connected")!)} is connected. The first synchronisation has started. <button className="text-accent hover:underline" onClick={() => setParams({})}>Dismiss</button></Note></div>}
-      {params.get("error") && <div className="mb-4"><Note bad>{params.get("error")}</Note></div>}
-      <p className="mb-5 max-w-[72ch] text-muted">Connections read by default. Sending email or saving a file always needs your approval of that exact item.</p>
-      <Load q={q}>{(rows) => <>{rows.map((p) => (
-        <Section key={p.provider} title={p.label} action={<Status value={!p.configured ? "missing" : p.accounts.some((a) => a.status === "connected") ? "connected" : "pending"}>{!p.configured ? "Not set up on the server" : p.accounts.some((a) => a.status === "connected") ? "Connected" : "Not connected"}</Status>}>
-          {!p.configured ? <p className="max-w-[72ch]">Register an app with {p.label}, use the return address <span className="break-all font-mono text-[13px]">{p.redirect_uri}</span>, and put the client ID and secret in the server's secret files. The operations guide has the steps.</p> : (
-            <div className="mb-3 flex flex-wrap gap-2">{Object.entries(p.scope_sets).map(([set, scopes]) => <Act key={set} title={(scopes as string[]).join(" ")} run={async () => { const r = await post("/integrations/{provider}/connect", { provider: p.provider }, { scope_set: set }); window.location.assign(r.url); }}>Connect: {(SETS[set] ?? label(set)).toLowerCase()}</Act>)}</div>)}
-          {p.accounts.map((a) => <div key={a.id} className="panel mt-3 p-4"><div className="mb-2 flex flex-wrap justify-between gap-2"><strong>{a.external_account}</strong><Status value={a.status} /></div>
-            <Facts rows={[["Can do", Object.entries(a.capabilities).filter(([, v]) => v).map(([k]) => label(k)).join(", ") || "Nothing"], ["Last success", dateTime(a.last_success_at) || "Never"], ["Last problem", a.last_error], p.provider === "google" && ["Email labels", ((a.config.labels as string[]) ?? []).join(", ") || "Inbox"]]} />
-            <div className="mt-3 flex flex-wrap gap-2"><Act run={async () => { const r = await post("/integrations/accounts/{id}/sync", { id: a.id }); toast(`Started ${(r as { started: number }).started} of its synchronisations`); }}>Synchronise now</Act><Btn onClick={() => setRuns(runs === a.id ? null : a.id)} aria-expanded={runs === a.id}>History</Btn>
-              {p.provider === "google" && <FormBtn text="Choose labels" title="Email labels" action="Save labels" done="Labels saved" initial={a.config} intro="Only email with one of these Gmail labels is read." fields={[{ name: "labels", type: "tags", hint: "Separate with commas. Leave empty for the inbox." }]} save={(v) => patch("/integrations/accounts/{id}", { id: a.id }, { labels: v.labels }, a.version)} />}
-              {a.status !== "disconnected" && <Act kind="quiet" run={() => post("/integrations/accounts/{id}/disconnect", { id: a.id })} done="Disconnected" confirm={{ title: `Disconnect ${a.external_account}?`, text: "Stratum forgets its access. Records already imported stay. Also remove Stratum in the provider's own security page.", action: "Disconnect" }}>Disconnect</Act>}</div>
-            {runs === a.id && <Runs id={a.id} />}</div>)}
-        </Section>
-      ))}</>}</Load>
-      <Crm />
-    </>
-  );
-}
-function Runs({ id }: { id: string }) {
-  const q = useGet("/integrations/accounts/{id}/runs", { id });
-  return <div className="mt-3"><Load q={q} empty={<p className="text-muted">It has not run yet.</p>}>{(rows) => <ul className="rows">{rows.map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span>{label(r.stream)}, {dateTime(r.created_at)}{r.error && <span className="block text-bad">{r.error}</span>}</span><Status value={r.status}>{Object.entries(r.stats).map(([k, v]) => `${label(k)} ${String(v)}`).join(", ") || undefined}</Status></li>)}</ul>}</Load></div>;
-}
-function Crm() {
-  const c = useGet("/integrations/crm").data as { detail: string } | undefined;
-  return c ? <Section title="CRM"><p className="max-w-[72ch] text-muted">{c.detail}</p></Section> : null;
 }
 
 type Sys = {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..config import get_settings
+from ..connections import oauth_client
 from .base import Api, OAuth
 
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -13,7 +13,7 @@ TRANSCRIPTS = "OnlineMeetingTranscript.Read.All"
 
 
 def oauth() -> OAuth:
-    root = f"https://login.microsoftonline.com/{get_settings().microsoft_tenant}/oauth2/v2.0"
+    root = f"https://login.microsoftonline.com/{oauth_client("microsoft").tenant}/oauth2/v2.0"
     return OAuth(
         "microsoft", "Microsoft Teams", f"{root}/authorize", f"{root}/token",
         {"read": ["offline_access", "User.Read", MEETINGS, TRANSCRIPTS]}, {}, {"meetings_read": MEETINGS, "transcripts_read": TRANSCRIPTS},

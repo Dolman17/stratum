@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from .. import connections
 from .. import models as m
-from ..ai import benchmark, gpu, ollama, prompts, providers, redaction, registry, runner
+from ..ai import benchmark, gpu, install, ollama, prompts, providers, redaction, registry, runner
 from ..config import get_settings
 from ..context import Context, Ctx, Owner
 from ..crud import IfMatch, Page, Resource, check_version, paginate, read_schema
@@ -239,6 +242,8 @@ class ProviderOut(BaseModel):
     enabled: bool
     ready: bool
     detail: str
+    source: Literal["app", "server"] | None = None
+    url: str | None = None
 
 
 @router.get("/ai/providers", response_model=list[ProviderOut], tags=["ai"])
@@ -246,14 +251,113 @@ def list_providers(ctx: Context):
     caps = registry.budget(ctx.db)
     names = {x["name"] for x in ollama.installed()} if ollama.available() else set()
     local = bool(names)
-    out = [{"id": "local", "label": "Local model", "configured": ollama.available(), "enabled": True, "ready": local,
+    address, source = connections.ollama_url()
+    out = [{"id": "local", "label": "Local model", "configured": ollama.available(), "url": address if ctx.is_owner else None, "source": source, "enabled": True, "ready": local,
             "detail": f"{len(names)} model(s) installed" if local else "Ollama is not reachable, or has no models"}]  # fmt: skip
     for pid, label in (("anthropic", "Claude API"), ("openai", "OpenAI API")):
         ok, on, terms = providers.configured(pid), pid in caps["enabled_providers"], pid in caps["terms_verified"]
-        out.append({"id": pid, "label": label, "configured": ok, "enabled": on, "ready": ok and on and terms,
-                    "detail": "Ready. Each job still needs approval" if ok and on and terms else "Needs an API key on the server" if not ok else "Confirm the data-handling terms in Settings" if on else "Switched off"})  # fmt: skip
+        out.append({"id": pid, "label": label, "configured": ok, "source": connections.ai_key(pid)[1], "enabled": on, "ready": ok and on and terms,
+                    "detail": "Ready. Each job still needs approval" if ok and on and terms else "Needs an API key" if not ok else "Confirm the data-handling terms in Settings" if on else "Switched off"})  # fmt: skip
     out.append({"id": "handoff", "label": "Copy and paste", "configured": True, "enabled": True, "ready": True, "detail": "Export an approved, redacted package and paste the answer back"})
     return out
+
+
+class KeyIn(BaseModel):
+    key: str = Field(min_length=8, max_length=500)
+
+
+Outside = Literal["anthropic", "openai"]
+
+
+@router.put("/ai/providers/{provider}/key", status_code=204, tags=["ai"])
+def save_key(provider: Outside, body: KeyIn, ctx: Owner) -> None:
+    """Checked with the provider, then stored encrypted. It can be replaced or removed, but not read back."""
+    connections.save_ai_key(ctx.db, provider, body.key.strip())
+    ctx.audit("ai.key_saved", None, details={"provider": provider})
+    ctx.db.commit()
+
+
+@router.delete("/ai/providers/{provider}/key", status_code=204, tags=["ai"])
+def remove_key(provider: Outside, ctx: Owner) -> None:
+    connections.forget_ai_key(ctx.db, provider)
+    ctx.audit("ai.key_removed", None, details={"provider": provider})
+    ctx.db.commit()
+
+
+class LocalIn(BaseModel):
+    url: str | None = Field(None, max_length=300, description="Leave out to use the server's own Ollama")
+
+
+@router.put("/ai/providers/local", status_code=204, tags=["ai"])
+def save_local(body: LocalIn, ctx: Owner) -> None:
+    connections.save_ollama_url(ctx.db, body.url)
+    ctx.audit("ai.local_address_saved", None, details={"url": body.url})
+    ctx.db.commit()
+
+
+class Download(BaseModel):
+    job_id: uuid.UUID
+    model: str
+    status: str
+    done: int
+    total: int
+    error: str | None
+
+
+class Installed(BaseModel):
+    ollama: list[str]
+    whisper: list[str]
+    speech_model: str
+    recording: bool
+    downloads: list[Download]
+
+
+def _recording() -> Path:
+    return get_settings().data_dir / "benchmark" / "speech.wav"
+
+
+@router.get("/ai/models/installed", response_model=Installed, tags=["ai"])
+def installed_models(ctx: Owner):
+    rows = ctx.db.scalars(select(m.Job).where(m.Job.kind == "ai.install", m.Job.created_at > m.now() - timedelta(days=1)).order_by(m.Job.created_at.desc()).limit(20)).all()
+    return {
+        "ollama": [x["name"] for x in ollama.installed()], "whisper": install.speech_installed(), "speech_model": registry.speech_model(ctx.db), "recording": _recording().is_file(),
+        "downloads": [{"job_id": r.id, "model": r.payload["model"], "status": r.status, "done": r.checkpoint.get("done", 0), "total": r.checkpoint.get("total", 0), "error": r.error} for r in rows],
+    }  # fmt: skip
+
+
+@router.post("/ai/models/{id}/install", status_code=202, tags=["ai"])
+def install_model(id: uuid.UUID, ctx: Owner) -> dict[str, str]:
+    row = ctx.get(m.AiModel, id, lock=True)
+    if not row.licence_accepted:
+        raise conflict("licence", "Accept the model's licence first")
+    if wrong := install.problem(row.provider, row.name):
+        raise conflict("not_installable", wrong)
+    if row.provider == "ollama" and not ollama.available():
+        raise conflict("local_ai_unavailable", "Ollama is not reachable. Check its address in Settings, AI")
+    payload = {"provider": row.provider, "model": row.name}
+    job = ctx.db.scalar(select(m.Job).where(m.Job.kind == "ai.install", m.Job.status.in_(("queued", "running")), m.Job.payload == payload).limit(1))
+    if job is None:
+        job = enqueue(ctx.db, "ai.install", payload, priority="interactive", max_attempts=3)
+        ctx.audit("ai.model_download_requested", row, details=payload)
+    ctx.db.commit()
+    return {"job_id": str(job.id)}
+
+
+@router.post("/ai/benchmarks/recording", status_code=204, tags=["ai"])
+def add_recording(ctx: Owner, file: UploadFile) -> None:
+    """A short recording with no client information, used only to measure how fast transcription is."""
+    data = file.file.read(50 * 1024 * 1024 + 1)
+    if len(data) > 50 * 1024 * 1024:
+        raise invalid("The recording is too large", file="Choose a recording under 50 MB")
+    if not (data[:4] in (b"RIFF", b"fLaC", b"OggS") or data[:3] == b"ID3" or data[4:8] == b"ftyp"):
+        raise invalid("This is not an audio recording", file="Choose a WAV, MP3, M4A, FLAC or OGG recording")
+    path = _recording()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    part.write_bytes(data)
+    part.replace(path)
+    ctx.audit("ai.speech_sample_added", None, details={"size": len(data)})
+    ctx.db.commit()
 
 
 def _model(ctx: Ctx, x: m.AiModel, changes: dict[str, Any] | None = None) -> None:

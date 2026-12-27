@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from .. import storage
-from ..ai import gpu
+from ..ai import gpu, registry
 from ..config import get_settings
 from ..context import Ctx
 from ..converter import runner
@@ -279,9 +279,9 @@ def transcribe_recording(db: Session, row: m.Job) -> dict[str, Any]:
                 )  # fmt: skip
                 rec.normalised_version_id = version.id
         db.commit()
-        with gpu.lease(db, f"job:{row.id}", "transcription", get_settings().whisper_model):
+        with gpu.lease(db, f"job:{row.id}", "transcription", speech := registry.speech_model(db)):
             try:
-                result = transcribe.run(derived)
+                result = transcribe.run(derived, speech)
             finally:
                 if get_settings().gpu_enabled:
                     transcribe.unload()
@@ -313,8 +313,8 @@ def live_chunk(db: Session, row: m.Job) -> dict[str, Any]:
         return {"skipped": True}
     path = storage.materialise(pointer, row.payload["size"], ".wav")
     try:
-        with gpu.lease(db, f"job:{row.id}", "transcription", get_settings().whisper_model):
-            result = transcribe.run(path)
+        with gpu.lease(db, f"job:{row.id}", "transcription", speech := registry.speech_model(db)):
+            result = transcribe.run(path, speech)
     except Defer:
         if (m.now() - row.created_at).total_seconds() > 60:
             storage.delete(pointer)

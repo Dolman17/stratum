@@ -59,7 +59,7 @@ def load_handlers() -> None:
 
     for name in (
         "services.ingestion", "services.meetings", "services.bundles", "services.documents", "services.legal", "services.reports",
-        "services.ops", "services.sending", "services.captures", "integrations.sync", "ai.runner", "ai.benchmark",
+        "services.ops", "services.sending", "services.captures", "integrations.sync", "ai.runner", "ai.benchmark", "ai.install",
     ):  # fmt: skip
         importlib.import_module(f"stratum.{name}")
 

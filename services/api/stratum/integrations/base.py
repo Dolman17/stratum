@@ -16,6 +16,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import connections
 from .. import models as m
 from ..config import get_settings
 from ..context import token_hash
@@ -107,8 +108,8 @@ class OAuth:
 
     @property
     def credentials(self) -> tuple[str | None, SecretStr | None]:
-        s = get_settings()
-        return getattr(s, f"{self.provider}_client_id"), getattr(s, f"{self.provider}_client_secret")
+        client = connections.oauth_client(self.provider)
+        return client.client_id, client.secret
 
     @property
     def configured(self) -> bool:
@@ -119,17 +120,22 @@ class OAuth:
         return f"{get_settings().public_url.rstrip('/')}/api/v1/integrations/callback"
 
 
-def start(db: Session, oauth: OAuth, scope_set: str, user_id: uuid.UUID) -> str:
-    if not oauth.configured:
-        raise conflict("not_configured", f"{oauth.label} needs a client ID and secret in the server configuration")
+FROM_APP = "app."
+
+
+def start(db: Session, oauth: OAuth, scope_set: str, user_id: uuid.UUID, desktop: bool = False) -> str:
+    client_id, secret = oauth.credentials
+    if not client_id or not secret:
+        raise conflict("not_configured", f"{oauth.label} needs a client ID and secret. Choose Set up in Settings, Connections")
     if scope_set not in oauth.scope_sets:
         raise invalid("Choose a listed permission set", scope_set="Unknown")
-    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
+    # The prefix is covered by the stored hash. It says where to send the person afterwards.
+    state, verifier = (FROM_APP if desktop else "") + secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     scopes = oauth.scope_sets[scope_set]
     db.add(m.OAuthState(state_hash=token_hash(state), provider=oauth.provider, verifier=encrypt_bytes(verifier.encode()), scopes=scopes, user_id=user_id, expires_at=m.now() + timedelta(minutes=10)))
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     query = {
-        "client_id": oauth.credentials[0], "redirect_uri": oauth.redirect_uri, "response_type": "code", "scope": " ".join(scopes), "state": state,
+        "client_id": client_id, "redirect_uri": oauth.redirect_uri, "response_type": "code", "scope": " ".join(scopes), "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256", **oauth.extra,
     }  # fmt: skip
     return f"{oauth.authorise_url}?{urlencode(query)}"
@@ -137,12 +143,15 @@ def start(db: Session, oauth: OAuth, scope_set: str, user_id: uuid.UUID) -> str:
 
 def _token_request(oauth: OAuth, data: dict[str, str]) -> dict[str, Any]:
     client_id, secret = oauth.credentials
-    assert client_id and secret
+    if not client_id or not secret:
+        raise ProviderError(f"{oauth.label} is not set up. Choose Set up in Settings, Connections")
     try:
         with http(30) as c:
             reply = c.post(oauth.token_url, data={"client_id": client_id, "client_secret": secret.get_secret_value(), **data})
     except httpx.HTTPError as exc:
         raise Temporary(f"{oauth.label} could not be reached") from exc
+    if reply.status_code in (400, 401) and any(w in reply.text for w in ("invalid_client", "unauthorized_client")):
+        raise ProviderError(f"{oauth.label} did not accept the client ID and secret. Check them with Set up")
     if reply.status_code in (400, 401):
         raise AuthExpired(f"{oauth.label} needs to be connected again")
     return check(reply, oauth.label).json()
