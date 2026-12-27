@@ -25,6 +25,7 @@ class PoolMonitor:
         self.pool: MonitoredPool | None = None
         self.size = self.overflow = 0
         self._out: dict[int, tuple[float, Any]] = {}
+        self._full_since: float | None = None
         self.checkouts = self.checkins = self.timeouts = self.invalidated = self.connect_failures = self.connected = self.nested = 0
         self.waiting = 0
         self.peak = self.peak_window = 0
@@ -43,6 +44,8 @@ class PoolMonitor:
             self.checkouts += 1
             self._out[id(record)] = (time.monotonic(), work)
             self.peak = max(self.peak, len(self._out))
+            if self.size and len(self._out) >= self.size + self.overflow and self._full_since is None:
+                self._full_since = time.monotonic()
             self.peak_window = max(self.peak_window, len(self._out))
             if work is not None:
                 work.held += 1
@@ -56,6 +59,8 @@ class PoolMonitor:
             if started is None:
                 return
             self.checkins += 1
+            if len(self._out) < self.size + self.overflow:
+                self._full_since = None
             held = time.monotonic() - started
             self.longest_hold = max(self.longest_hold, held)
             if work is not None:
@@ -81,9 +86,12 @@ class PoolMonitor:
 
     # --- reading ---
     def available(self) -> bool:
-        """Whether another request could have a connection now."""
+        """False when every connection has been out for a while, or someone has just given up waiting. Full for an instant is only busy."""
+        now = time.monotonic()
         with self._lock:
-            return not self.size or len(self._out) < self.size + self.overflow
+            stuck = self._full_since is not None and now - self._full_since > 2
+            gave_up = bool(self.recent_timeouts) and time.time() - self.recent_timeouts[-1] < 5 and self._full_since is not None
+            return not (stuck or gave_up)
 
     def snapshot(self) -> dict[str, Any]:
         now, wall = time.monotonic(), time.time()

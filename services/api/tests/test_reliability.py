@@ -13,6 +13,7 @@ from stratum import db as database
 from stratum import models as m
 from stratum.config import get_settings
 from stratum.events import emit
+from stratum.pool import monitor
 
 
 @pytest.fixture
@@ -27,6 +28,7 @@ def small_pool(monkeypatch, db):
         return database.engine()
 
     def forget():
+        monitor.recent_timeouts.clear()  # Left by an earlier test.
         database.engine().dispose()
         database.engine.cache_clear()
         database._factory.cache_clear()
@@ -245,10 +247,20 @@ def test_a_full_pool_gives_a_clear_temporary_error(owner, small_pool):
     owner.get("/matters")
 
 
+def test_a_pool_that_is_full_for_an_instant_is_still_ready(http, small_pool):
+    e = small_pool(size=1, wait=0.1)
+    with e.connect():
+        assert http.get("/api/v1/health/ready").status_code == 200
+        with pytest.raises(Exception, match="QueuePool"):
+            e.connect()
+        assert http.get("/api/v1/health/ready").status_code == 503  # Somebody gave up waiting.
+
+
 def test_health_answers_while_the_pool_is_full(http, small_pool):
     e = small_pool(size=1, wait=30)
     with e.connect() as c:
         c.execute(text("SELECT 1"))
+        time.sleep(2.1)
         with ThreadPoolExecutor(50) as pool:
             stuck = [pool.submit(http.get, "/api/v1/health/ready") for _ in range(45)]
             at = time.monotonic()
