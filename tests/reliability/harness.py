@@ -31,7 +31,7 @@ def prepare(port: int = 5432, **env: str) -> None:
 
     data = Path(tempfile.mkdtemp(prefix="stratum-reliability-"))
     os.environ.update({
-        "STRATUM_ENVIRONMENT": "test", "STRATUM_DATABASE_URL": f"postgresql+psycopg://{USER}:{PASSWORD}@{HOST}:{port}/{DATABASE}", "STRATUM_REDIS_URL": "redis://localhost:6379/7",
+        "STRATUM_ENVIRONMENT": "test", "STRATUM_DATABASE_URL": f"postgresql+psycopg://{USER}:{PASSWORD}@{HOST}:{port}/{DATABASE}", "STRATUM_REDIS_URL": os.environ.get("STRATUM_RELIABILITY_REDIS_URL", "redis://localhost:6379/7"),
         "STRATUM_PUBLIC_URL": "https://stratum.test", "STRATUM_DATA_DIR": str(data / "data"), "STRATUM_BACKUP_DIR": str(data / "backups"), "STRATUM_MASTER_KEY": base64.b64encode(bytes(range(32))).decode(),
         "STRATUM_MALWARE_SCAN": "optional", "STRATUM_MIN_FREE_DISK_BYTES": "1000000", "STRATUM_OLLAMA_URL": "http://127.0.0.1:9", **env,
     })  # fmt: skip
