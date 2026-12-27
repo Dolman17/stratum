@@ -14,6 +14,10 @@
 | Evidence tampering | Immutable versions, hash verification, audit chain | `test_evidence.py`, `test_ops.py` |
 | Lost or stolen disk or backup | Envelope encryption, encrypted backups, keys stored separately | `test_ops.py` |
 | Backup taken from a Windows computer, or altered there | Same encrypted archive, no key on the computer, owner only, SHA-256 checked before it counts as a backup, every request and outcome audited | `test_backup_copies.py`, `capture-core/tests/backup.rs` |
+| Integration secrets read from the database, a page or the audit log | Encrypted with the master key; never returned; owner only | `test_connections.py`, `tests/install.py` |
+| Ollama address changed so that client text leaves | Only private and tailnet addresses, checked when saved and at each use; no redirects | `test_connections.py` |
+| Model download replaced or altered | Fixed hosts, HTTPS, SHA-256 checked before use; models that run on ollama.com refused | `test_connections.py` |
+| Windows app made to open a harmful address | Opens only the three providers' sign-in pages | `capture-core/src/host.rs` |
 | Secrets in logs | Redacting formatter; content is never logged | `test_security.py` |
 
 **Residual risks:** a compromised host exposes keys in memory; screen-capture exclusion is best effort; redaction cannot rule out re-identification, so manual review is mandatory; ClamAV misses novel malware.

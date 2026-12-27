@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from .. import storage
-from ..ai import gpu
+from ..ai import gpu, registry
 from ..config import get_settings
 from ..context import Ctx
 from ..errors import ApiError, conflict, invalid
@@ -30,8 +30,8 @@ def voice(db: Session, row: m.Job) -> dict[str, Any]:
     derived = path.with_suffix(".norm.flac")
     try:
         transcribe.normalise(path, derived)
-        with gpu.lease(db, f"job:{row.id}", "transcription", get_settings().whisper_model):
-            text = " ".join(s["text"] for s in transcribe.run(derived)["segments"])
+        with gpu.lease(db, f"job:{row.id}", "transcription", speech := registry.speech_model(db)):
+            text = " ".join(s["text"] for s in transcribe.run(derived, speech)["segments"])
         c.text, c.status = text or "[No speech was recognised]", "new"
         emit(db, "capture", {"id": str(c.id), "status": "new"}, c.client_id)
         return {"characters": len(text)}

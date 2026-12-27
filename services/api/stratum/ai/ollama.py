@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
+from .. import connections
 from ..config import get_settings
 
 
@@ -21,7 +23,10 @@ class ModelError(Exception):
 
 def _client(timeout: float) -> httpx.Client:
     # Local service: proxies from the environment must not see this traffic.
-    return httpx.Client(base_url=get_settings().ollama_url, timeout=timeout, trust_env=False)
+    url, source = connections.ollama_url()
+    if source == "app" and not connections.own_network(urlsplit(url).hostname or ""):
+        raise httpx.ConnectError("The address of Ollama is no longer on your own network")
+    return httpx.Client(base_url=url, timeout=timeout, trust_env=False)
 
 
 def _get(path: str) -> dict[str, Any] | None:

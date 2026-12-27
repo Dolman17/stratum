@@ -1,6 +1,6 @@
 # Implementation ledger
 Status values: NOT_STARTED / IN_PROGRESS / TESTED / BLOCKED. TESTED means that automated tests pass on synthetic data. It does not mean ready for real client data.
-Branches `claude/stratum-build` (merged) and `claude/desktop-backup`. See [specification validation](docs/SPEC_VALIDATION.md), [decisions](docs/adr) and [threat model](docs/THREAT_MODEL.md).
+Branches `claude/stratum-build` and `claude/desktop-backup` (both merged), and `claude/integrations-in-app`. See [specification validation](docs/SPEC_VALIDATION.md), [decisions](docs/adr) and [threat model](docs/THREAT_MODEL.md).
 
 ## Where it stands
 Every module in the specification is built. What remains needs things that the build machine does not have: your accounts, your server with its graphics card, a real Windows computer, and your decisions on governance. Those are marked BLOCKED below and listed as steps in [LIVE_CHECKLIST.md](docs/LIVE_CHECKLIST.md).
@@ -22,6 +22,7 @@ Every module in the specification is built. What remains needs things that the b
 | 8 Time, reports, CPD, My Day, schedules | TESTED | c0d1907 | services/{timekeeping,reports,schedule}.py | |
 | 9 Security, retention, backups, accessibility, installer | TESTED; Windows installer unsigned; installed, opened and removed on a GitHub Windows machine | c03508a, ebaf78f, 27d2f95 | services/ops.py, infra, apps/desktop | Signing certificate |
 | 11 Daily reminder and backups to a Windows computer (requested 27 December 2026) | TESTED; reminder and sleep on a real computer BLOCKED | branch `claude/desktop-backup` | capture-core/src/{reminder,backup}.rs, src-tauri/src/backup.rs, routers/operations.py, desktop-backups.tsx | The Backups list in docs/DESKTOP.md, on a real Windows computer |
+| 12 Integrations set up in the app, without a terminal (requested 27 December 2026) | TESTED with simulated providers, and with a real Ollama and huggingface.co; Google, Dropbox, Microsoft and AI keys BLOCKED | branch `claude/integrations-in-app` | connections.py, ai/install.py, connections.tsx, settings-ai.tsx, host.rs | Your applications and keys; Connect on a real Windows computer |
 | 10 Regression, guides, synthetic demo | TESTED | bab9370 and the last two commits | tests, docs, services/demo.py | Governance sign-off |
 
 Stages 2 to 9 were committed by subject from one tested tree. The full suite needs the later commits, so an earlier commit does not run alone.
@@ -30,16 +31,16 @@ Stages 2 to 9 were committed by subject from one tested tree. The full suite nee
 
 | Check | Command | Result |
 |---|---|---|
-| API, services, isolation, security | `pytest -q -n 4` with a real Whisper model | 172 passed |
+| API, services, isolation, security | `pytest -q -n 4` with a real Whisper model | 197 passed |
 | Python style and types | `ruff check services tests infra`, `mypy services/api/stratum services/worker` | Clean |
-| Web unit tests, types, style | `npm run test`, `typecheck`, `lint`, `build` | 29 passed, clean |
-| Browser: seven workflows, WCAG 2 AA in both themes and at each width, every button on 47 screens, keyboard, offline | `npx playwright test` | 70 passed. The one-time owner setup is a separate test, passed at server start |
-| Recording, reminder and backup core | `cargo test -p capture-core`, `clippy`, `fmt` | 46 passed, clean. The same 46 pass as Windows programs under Wine |
+| Web unit tests, types, style | `npm run test`, `typecheck`, `lint`, `build` | 33 passed, clean |
+| Browser: seven workflows, WCAG 2 AA in both themes and at each width, every button on 47 screens, keyboard, offline | `npx playwright test` | 73 passed. The one-time owner setup is a separate test, passed at server start |
+| Recording, reminder and backup core | `cargo test -p capture-core`, `clippy`, `fmt` | 47 passed, clean |
 | Reminder dialog and startup entry | Small program with the same dialog, under Wine | Three buttons shown; entry quoted correctly |
 | Backup made, downloaded and checked by the app's own code against the real API | tests/e2e/desktop.spec.ts | Passed |
 | Windows app | `cargo clippy --target x86_64-pc-windows-gnu`, `tauri build --bundles nsis` | Clean; installer built |
 | Interrupted recording upload against the real API | tests/e2e/desktop.spec.ts | Passed, checksum matched |
-| Clean installation, restart, backup, restore, key change | `python tests/install.py <folder>` | 10 of 10 checks. It now restores a backup that was downloaded as the Windows app does |
+| Clean installation, restart, backup, restore, key change | `python tests/install.py <folder>` | 11 of 11 checks. It now restores a backup that was downloaded as the Windows app does |
 | Restore drill inside the app | `ops.restore_drill` | Passed |
 | Stopping worker noticed by `stratum.sh up` | Worker broken on purpose | Noticed |
 | Published API contract | `stratum openapi` and `git diff` | No difference |
@@ -87,6 +88,7 @@ Kept because automated tests with stand-ins had missed them.
 | legislation.gov.uk: the date and pending changes were those of the whole Act, not the section | Read from the provision itself |
 | Restoring a backup failed for a database role without superuser rights | Extension comments are left out |
 | The worker could not start after a dependency was removed, and `stratum.sh up` still reported success | Dependency declared; restarting services are detected |
+| Connect did nothing in the Windows app: its window rightly refuses to leave Stratum, and Google refuses sign-in inside an app | The person's own browser opens. It ends on a page that needs no Stratum sign-in |
 
 ## Decisions not in the ADRs
 - Checking a document for contradictions is its own endpoint, `/documents/{id}/check`, because the text is a source, not an instruction.
@@ -100,6 +102,11 @@ Kept because automated tests with stand-ins had missed them.
 - The reminder is a native dialog, not a notification, because Windows can hide notifications. Closing it means Later. It waits while a meeting is being recorded.
 - The app stays near the clock instead of using a scheduled task, and compares clock times, so sleep and clock changes need no special case.
 - A backup finished before the reminder time does not cancel that day's reminder. One finished after it does.
+
+- Connection details entered in the app are kept in the existing `settings` table, encrypted with the master key, and win over the server's files. No migration was needed. They are read for each use, so no restart is needed.
+- An AI key is saved only after the provider accepts it. That request lists models and sends no text.
+- The address of Ollama must be private or on the tailnet, because local AI needs no approval for each text.
+- Only the general worker may write to the folder of speech models.
 
 ## Known limits
 - "Connected subscription" AI is reported as unavailable: no provider offers an official route. Copying approved text by hand is built.

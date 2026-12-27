@@ -9,6 +9,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .. import models as m
+from ..config import get_settings
 from ..errors import ApiError, conflict
 from ..jobs import Permanent
 from . import ollama, providers
@@ -50,6 +51,12 @@ def choose_local(db: Session, needed_tokens: int) -> tuple[m.AiModel, str]:
     best = min(rows, key=lambda r: (r.context_tokens < needed_tokens, not r.preferred, r.name not in passed, passed.get(r.name, 10**9), r.name))
     why = "preferred in Settings" if best.preferred else "fastest model that passed the citation benchmark" if best.name in passed else "enabled, not yet benchmarked on this machine"
     return best, f"{best.name}: {why}"
+
+
+def speech_model(db: Session) -> str:
+    """The speech model marked “Use first” in Settings, or the server's own choice."""
+    row = db.scalar(select(m.AiModel).where(m.AiModel.provider == "whisper", m.AiModel.enabled, m.AiModel.preferred, m.AiModel.licence_accepted, m.AiModel.archived_at.is_(None)).order_by(m.AiModel.updated_at.desc()).limit(1))
+    return row.name if row else get_settings().whisper_model
 
 
 def budget(db: Session) -> dict[str, Any]:

@@ -67,14 +67,17 @@ docker compose exec api stratum demo --email you@example.com
 
 ## Local AI
 
-Download the transcription model, the search model and a language model (about 6 GB):
-```bash
-infra/stratum.sh models small qwen2.5:7b
-```
-In Settings, AI, read and accept each model's licence, then run its benchmark. A model is used only after both. Live transcription stays off until a benchmark on this computer shows that it keeps up. Record the results in [BENCHMARKS.md](BENCHMARKS.md).
+Everything here is in **Settings, AI and budget**. No terminal is needed.
+1. Beside a model, choose Edit, read its licence and accept it.
+2. Choose **Download**. Start with `qwen2.5:7b` for answers, `bge-m3` for search and `small` for speech (about 6 GB together). Progress is shown on the page, and you can leave it.
+3. Edit the model again and allow it. For speech, "Use first" chooses which model transcribes.
+4. For speech, add a test recording: at least two minutes of your own voice reading made-up text.
+5. Choose **Measure**. Live transcription stays off until this shows that the server keeps up. Record the results in [BENCHMARKS.md](BENCHMARKS.md).
+
+The server gets models from ollama.com's registry and huggingface.co. Nothing about you or your clients is sent. `infra/stratum.sh models small qwen2.5:7b` does the same downloads from a terminal.
 
 ### Use the Ollama that you already have
-In `.env`, set `COMPOSE_PROFILES=` (empty) and `STRATUM_OLLAMA_URL=http://host.docker.internal:11434`. Ollama must listen on Docker's bridge address as well as `127.0.0.1`. Set `OLLAMA_NO_CLOUD=1` for it too. Stratum refuses models that run on ollama.com, but this setting also stops Ollama from contacting that site. Stratum takes turns only with itself: when another program is using the graphics card, Stratum notices and waits.
+In Settings, AI and budget, choose **Change address** beside Local model and enter where it runs. On this same server that is `http://host.docker.internal:11434`. Stratum accepts only addresses on your own network or tailnet, because client text goes there without a separate approval. To stop the copy of Ollama that came with Stratum, set `COMPOSE_PROFILES=` (empty) in `.env`. Ollama must listen on Docker's bridge address as well as `127.0.0.1`. Set `OLLAMA_NO_CLOUD=1` for it too. Stratum refuses models that run on ollama.com, but this setting also stops Ollama from contacting that site. Stratum takes turns only with itself: when another program is using the graphics card, Stratum notices and waits.
 
 ### The GTX 1080
 1. Keep NVIDIA driver branch 580 or older. Later branches have dropped this card. Hold the package so that an update cannot replace it.
@@ -85,19 +88,36 @@ In `.env`, set `COMPOSE_PROFILES=` (empty) and `STRATUM_OLLAMA_URL=http://host.d
 The image uses CUDA 12. Do not move it to CUDA 13. Without the card everything still works, more slowly.
 
 ## Connect other services
-Each needs an application that you register yourself. Every one uses this redirect address:
+Everything here is in the app, in a browser or on Windows. Only the owner can do it.
 
-`https://your-server.your-tailnet.ts.net/api/v1/integrations/callback`
+**Google, Dropbox and Microsoft Teams: Settings, Connections.**
+1. Choose **Set up**. The page lists each step on the provider's site, with links, and the return address to copy.
+2. Paste the client ID and secret, and save.
+3. Choose **Connect**. The Windows app opens your normal browser, because Google does not allow sign-in inside an app's own window. Approve there, then go back to Stratum. The page updates by itself.
 
-Put the application ID in `.env` and the secret in the named file, then run `docker compose up -d`. Connect in Settings, Connections. Work through [LIVE_CHECKLIST.md](LIVE_CHECKLIST.md) before you rely on a connection.
+Permissions that Stratum asks for:
 
-**Google (Gmail and Calendar).** In Google Cloud Console, create a project, turn on the Gmail API and the Google Calendar API, and create an OAuth client of type Web application. Add yourself as a test user. Scopes: `gmail.readonly`, `calendar.events.readonly`, and `gmail.send` only if you choose to send. While the app is in testing, Google ends access after seven days and you reconnect. `STRATUM_GOOGLE_CLIENT_ID`, `infra/secrets/google_client_secret`.
+| Service | Reading | Only if you choose it |
+|---|---|---|
+| Google | `gmail.readonly`, `calendar.events.readonly` | `gmail.send` |
+| Dropbox | `account_info.read`, `files.metadata.read`, `files.content.read` | `files.content.write` |
+| Microsoft | `offline_access`, `User.Read`, `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` (needs an administrator) | |
 
-**Dropbox.** In the Dropbox App Console, create a scoped app with full Dropbox access. Permissions: `account_info.read`, `files.metadata.read`, `files.content.read`, and `files.content.write` only if you will publish documents. `STRATUM_DROPBOX_CLIENT_ID`, `infra/secrets/dropbox_client_secret`. Then map each client's folder on the client's page. Stratum reads nothing outside those folders.
+- While a Google app is in testing, Google ends access after seven days and you connect again.
+- For Dropbox, then map each client's folder on the client's page. Stratum reads nothing outside those folders.
+- When a client hosts a Teams meeting, their settings usually refuse you. Stratum says so, and you import the transcript or your own recording.
+- If you change to a different application, connect your account again.
 
-**Microsoft Teams.** In Microsoft Entra, register a web application. Delegated permissions: `offline_access`, `User.Read`, `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All`. The last needs an administrator's consent. When a client hosts the meeting, their settings usually refuse you: Stratum says so, and you import the transcript or your own recording. `STRATUM_MICROSOFT_CLIENT_ID`, `infra/secrets/microsoft_client_secret`.
+**Anthropic or OpenAI (optional): Settings, AI and budget.** Choose **Add key**. Stratum asks the provider whether the key works, which sends no client text and costs nothing, and then saves it. Nothing else is sent until you approve the exact text, each time, and set a monthly limit. Without a key you can still copy approved text to a service by hand.
 
-**Anthropic or OpenAI (optional).** Put the key in `infra/secrets/anthropic_api_key` or `infra/secrets/openai_api_key`. Nothing is sent until you approve the exact text, each time, and set a monthly limit in Settings, AI. Without a key you can still copy approved text to a service by hand.
+**How secrets are kept.** They are encrypted with the master key, in the database and so in backups. They can be replaced or removed, but no page or address ever shows them again. The audit log records each change without the secret.
+
+**Settings made earlier in files** (`STRATUM_GOOGLE_CLIENT_ID` in `.env`, `infra/secrets/google_client_secret` and the others) still work. A value entered in the app is used instead, and Remove goes back to the file.
+
+Work through [LIVE_CHECKLIST.md](LIVE_CHECKLIST.md) before you rely on a connection.
+
+### What still needs the server
+Installing and upgrading Stratum, its web address and Tailscale, the master key, the folder for backups, and the graphics card. These decide how the server itself runs, so the app cannot change them.
 
 ## Everyday commands
 ```bash

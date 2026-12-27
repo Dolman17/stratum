@@ -3,7 +3,7 @@ It shows the same screens as the browser, and adds recording of both sides of a 
 
 ## Install
 1. In GitHub, open Actions, **Windows app**, and run it. Download `stratum-windows`.
-2. Run `Stratum_1.1.0_x64-setup.exe`. It installs for your user only and adds Microsoft WebView2 if Windows lacks it. The MSI is for managed computers.
+2. Run `Stratum_1.2.0_x64-setup.exe`. It installs for your user only and adds Microsoft WebView2 if Windows lacks it. The MSI is for managed computers.
 3. **Without a signing certificate, Windows SmartScreen warns you** and the app says that it is an unsigned development build. To sign, add the repository secrets `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD`.
 4. Enter your server's `https://….ts.net` address, choose **Get a code**, and approve the code in your signed-in browser.
 
@@ -73,6 +73,9 @@ This has **not** been done. The recording core is tested against the real server
 - [ ] The private panel during a Teams window share, a screen share and a Teams recording: write down what others saw
 - [ ] Two hours without a break: memory use stays level
 - [ ] Update over an existing installation, then uninstall with a recording waiting
+
+**Connections**
+- [ ] Settings, Connections, Connect: your normal browser opens the provider's page, and after approval the app shows the account within a few seconds
 
 **Backups**
 - [ ] Test reminder: the dialog has three buttons and appears above a full-size window, and above Teams

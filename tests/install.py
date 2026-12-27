@@ -56,7 +56,7 @@ class Browser:
             self.cookies[name] = value
         if reply.status_code >= 400:
             raise SystemExit(f"{method} {path}: {reply.status_code} {reply.text[:400]}")
-        return reply.json() if "json" in reply.headers.get("content-type", "") else reply
+        return reply.json() if reply.content and "json" in reply.headers.get("content-type", "") else reply
 
     def sign_in(self, secret: str | None = None) -> str:
         self.call("POST", "/auth/login", json={"email": EMAIL, "password": PASSWORD, **({"code": pyotp.TOTP(secret).now()} if secret else {})})
@@ -122,6 +122,13 @@ def main() -> None:
     version = source["version"]["id"]
     until("search finds the uploaded file", lambda: "aubergine" in json.dumps(browser.call("GET", "/sources/search", params={"q": "aubergine clause", "client_id": client["id"]})), 60)
     passed("a Word file went through the worker and the converter into search")
+    browser.call("PUT", "/integrations/dropbox/setup", json={"client_id": "synthetic-app", "client_secret": "synthetic-app-secret"})
+    dump = compose(FOLDER, "exec", "-T", "db", "psql", "-U", "postgres", "-d", "stratum", "-Atc", "select value from settings where key like 'connection:%'")
+    assert "synthetic-app" in dump and "synthetic-app-secret" not in dump
+    for service, may in (("worker", "yes"), ("api", "no"), ("worker-gpu", "no")):
+        found = compose(FOLDER, "exec", "-T", service, "sh", "-c", "touch /var/lib/whisper/.t 2>/dev/null && rm /var/lib/whisper/.t && echo yes || echo no").strip()
+        assert found == may, f"{service} can write speech models: {found}"
+    passed("an integration set up in the app is stored encrypted; only one worker can add speech models")
 
     compose(FOLDER, "restart")
     ready(FOLDER)
@@ -129,6 +136,7 @@ def main() -> None:
     time.sleep(31 - time.time() % 30)  # Each code works once.
     again.sign_in(secret)
     assert client["id"] in json.dumps(again.call("GET", "/clients"))
+    assert "client_id=synthetic-app" in again.call("POST", "/integrations/dropbox/connect", json={})["url"]
     passed("everything is still there after a restart")
 
     # As the Windows app does it: ask, wait, download in parts through the web server, and compare with the recorded hash.

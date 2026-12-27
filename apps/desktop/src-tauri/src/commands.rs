@@ -186,6 +186,18 @@ pub async fn backup_choose_folder(app: AppHandle) -> Answer<Option<PathBuf>> {
     work(&app, |app, _| Ok(backup::choose_folder(app))).await
 }
 
+/// Google, Dropbox and Microsoft refuse to sign people in inside an app's own window, so their browser does it.
+#[tauri::command]
+pub async fn open_sign_in(app: AppHandle, url: String) -> Answer<()> {
+    work(&app, move |app, _| {
+        if !capture_core::host::sign_in_page(&url) {
+            return Err(Error::invalid("The server sent an unexpected sign-in address, so it was not opened"));
+        }
+        app.opener().open_url(&url, None::<&str>).map_err(|_| Error::invalid("Windows could not open your browser"))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn backup_open_folder(app: AppHandle) -> Answer<()> {
     work(&app, |app, s| {

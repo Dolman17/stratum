@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..config import get_settings
 from ..jobs import Permanent, job
-from . import gpu, ollama, prompts, verify
+from . import gpu, ollama, prompts, registry, verify
 
 SOURCE = (
     "Synthetic record. Alex Example told the manager on 3 March 2026 that the till was short by £40. "
@@ -116,7 +116,7 @@ def transcription(db: Session, model: str, audio: Path) -> m.AiBenchmark:
 
 
 def live_ready(db: Session) -> tuple[bool, str]:
-    model = get_settings().whisper_model
+    model = registry.speech_model(db)
     row = db.scalar(select(m.AiBenchmark).where(m.AiBenchmark.task == "transcription", m.AiBenchmark.model == f"whisper:{model}").order_by(m.AiBenchmark.created_at.desc()).limit(1))
     if row is None:
         return False, "Live transcription has not been benchmarked on this machine"
@@ -131,7 +131,7 @@ def run(db: Session, row: m.Job) -> dict[str, Any]:
     if provider == "whisper":
         path = row.payload.get("audio") or str(get_settings().data_dir / "benchmark" / "speech.wav")
         if not Path(path).is_file():
-            raise Permanent("Put a synthetic speech recording at benchmark/speech.wav in the data folder first")
+            raise Permanent("Add a short speech recording in Settings, AI first")
         with gpu.lease(db, f"job:{row.id}", "transcription", model):
             transcription(db, model, Path(path))
             db.commit()

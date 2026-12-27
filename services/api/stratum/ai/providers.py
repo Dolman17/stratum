@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from .. import connections
 from .. import models as m
 from ..config import get_settings
 from .ollama import ModelError
@@ -16,8 +17,7 @@ ENDPOINTS = {"anthropic": "https://api.anthropic.com/v1/messages", "openai": "ht
 
 
 def configured(provider: str) -> bool:
-    s = get_settings()
-    return bool({"anthropic": s.anthropic_api_key, "openai": s.openai_api_key}.get(provider))
+    return connections.ai_key(provider)[0] is not None
 
 
 def cost(model: m.AiModel, input_tokens: int, output_tokens: int) -> Decimal:
@@ -30,7 +30,7 @@ def cost(model: m.AiModel, input_tokens: int, output_tokens: int) -> Decimal:
 
 def call(provider: str, model: str, system: str, user: str, max_output: int, client: httpx.Client | None = None) -> dict[str, Any]:
     s = get_settings()
-    key = s.anthropic_api_key if provider == "anthropic" else s.openai_api_key
+    key, _ = connections.ai_key(provider)
     if key is None:
         raise ModelError("This provider is not configured")
     if provider == "anthropic":
