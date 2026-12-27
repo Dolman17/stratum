@@ -588,12 +588,16 @@ def _poll(user_id: uuid.UUID, session_id: uuid.UUID, after: int) -> tuple[list[d
         s, user = db.get(m.UserSession, session_id), db.get(m.User, user_id)
         if s is None or s.revoked_at or s.expires_at <= m.now() or user is None or not user.is_active:
             return None
-        ctx, E = Ctx(db, user, s), m.LiveEvent
-        stmt = select(E).where(E.id > after)
-        if not ctx.is_owner:
-            stmt = stmt.where(or_(E.client_id.in_(ctx.clients), E.matter_id.in_(ctx.matters)))
-        rows = list(db.scalars(stmt.order_by(E.id).limit(200)))
-        return [{"id": e.id, "topic": e.topic, "data": e.data} for e in rows], rows[-1].id if rows else after
+        return _events_after(Ctx(db, user, s), after)
+
+
+def _events_after(ctx: Ctx, after: int) -> tuple[list[dict[str, Any]], int]:
+    E = m.LiveEvent
+    stmt = select(E).where(E.id > after)
+    if not ctx.is_owner:
+        stmt = stmt.where(or_(E.client_id.in_(ctx.clients), E.matter_id.in_(ctx.matters)))
+    rows = list(ctx.db.scalars(stmt.order_by(E.id).limit(200)))
+    return [{"id": e.id, "topic": e.topic, "data": e.data} for e in rows], rows[-1].id if rows else after
 
 
 @router.get("/events", tags=["events"], response_class=StreamingResponse)
@@ -632,8 +636,8 @@ async def events(request: Request, db: Db, last_event_id: Annotated[str | None, 
 @router.get("/events/poll", response_model=dict[str, Any], tags=["events"])
 def poll(ctx: Context, cursor: int | None = None):
     """Fallback for clients that cannot hold a stream open."""
-    assert ctx.session is not None
     if cursor is None:
         return {"events": [], "cursor": ctx.db.scalar(select(func.max(m.LiveEvent.id))) or 0}
-    found = _poll(ctx.user.id, ctx.session.id, cursor)
-    return {"events": found[0] if found else [], "cursor": found[1] if found else cursor}
+    # The request has just checked this session and person, on the connection that it already holds.
+    found, newest = _events_after(ctx, cursor)
+    return {"events": found, "cursor": newest}
