@@ -6,6 +6,7 @@ Schemas are generated from columns, so database checks, API validation and the O
 
 import base64
 import json
+import re
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -249,3 +250,16 @@ class Resource:
 
         router.add_api_route(self.path + "/{id}/archive", archive, methods=["POST"], response_model=Out, operation_id=f"archive_{name}", tags=tag)
         return router
+
+
+def byte_range(header: str | None, size: int) -> tuple[int, int, int]:
+    """Start, end and status for a download that may ask for one part of a file."""
+    found = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    if not found or not any(found.groups()):
+        return 0, size, 200
+    a, b = found.groups()
+    start = int(a) if a else max(0, size - int(b))
+    end = min(size, int(b) + 1) if a and b else size
+    if start >= size or start >= end:
+        raise ApiError(416, "range", "That part of the file does not exist")
+    return start, end, 206

@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Header, Request
@@ -18,11 +18,12 @@ from sqlalchemy import func, or_, select
 
 from .. import approvals, audit
 from .. import models as m
+from ..config import get_settings
 from ..context import Context, Ctx, Db, Owner, load_session, token_hash
-from ..crud import IfMatch, Page, Resource, check_version, paginate, read_schema
+from ..crud import IfMatch, Page, Resource, byte_range, check_version, paginate, read_schema
 from ..crypto import decrypt_bytes, encrypt_json
 from ..db import new_session
-from ..errors import ApiError, conflict, invalid
+from ..errors import ApiError, conflict, invalid, not_found
 from ..integrations import base, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
 from ..services import documents, ops, schedule, sending
@@ -364,10 +365,104 @@ def backups(ctx: Owner):
 
 @router.post("/ops/backups", status_code=202, tags=["ops"])
 def backup(ctx: Owner, drill: bool = False) -> dict[str, str]:
-    job = enqueue(ctx.db, "ops.restore_drill" if drill else "ops.backup", priority="interactive", max_attempts=1)
+    job = enqueue(ctx.db, "ops.restore_drill", priority="interactive", max_attempts=1) if drill else ops.request_backup(ctx.db)[0]
     ctx.audit("backup.requested", None, details={"drill": drill})
     ctx.db.commit()
     return {"job_id": str(job.id)}
+
+
+# The Windows app asks for a backup, follows it, downloads it in parts, and reports whether the file matched.
+class CopyRequested(BaseModel):
+    job_id: uuid.UUID
+    joined: bool = Field(description="A backup was already waiting or running, and this request follows it")
+
+
+class CopyOut(BaseModel):
+    status: Literal["queued", "running", "succeeded", "failed"]
+    error: str | None
+    backup: BackupOut | None  # type: ignore[valid-type]
+
+
+@router.post("/ops/backups/copies", response_model=CopyRequested, status_code=202, tags=["ops"])
+def request_copy(ctx: Owner):
+    job, joined = ops.request_backup(ctx.db, for_computer=True)
+    ctx.audit("backup.requested", None, details={"for_computer": True, "joined": joined, "device": _device(ctx)})
+    ctx.db.commit()
+    return {"job_id": job.id, "joined": joined}
+
+
+@router.get("/ops/backups/copies/{job_id}", response_model=CopyOut, tags=["ops"])
+def copy_state(job_id: uuid.UUID, ctx: Owner):
+    job = ctx.db.get(m.Job, job_id)
+    if job is None or job.kind != "ops.backup":
+        raise not_found()
+    run = None
+    if job.status == "succeeded":
+        run = ctx.db.scalar(select(m.BackupRun).where(m.BackupRun.kind == "backup", m.BackupRun.status == "succeeded", m.BackupRun.filename == job.result.get("filename")).limit(1))
+    status = job.status if job.status in ("queued", "running", "succeeded") else "failed"
+    return {"status": status, "error": job.error if status == "failed" else None, "backup": run}
+
+
+def _device(ctx: Ctx) -> str | None:
+    return ctx.session.device_name if ctx.session else None
+
+
+def _finished_backup(ctx: Ctx, id_: uuid.UUID, lock: bool = False) -> m.BackupRun:
+    run = ctx.db.get(m.BackupRun, id_, with_for_update=lock)
+    if run is None or run.kind != "backup" or run.status != "succeeded" or not run.filename:
+        raise not_found()
+    return run
+
+
+@router.get("/ops/backups/{id}/archive", tags=["ops"], response_class=StreamingResponse)
+def archive(id: uuid.UUID, request: Request, ctx: Owner):
+    """The encrypted archive exactly as it is on the server, with byte ranges so that a download can continue."""
+    run = _finished_backup(ctx, id)
+    folder = get_settings().backup_dir.resolve()
+    path = (folder / str(run.filename)).resolve()
+    if path.parent != folder or not path.is_file():
+        raise ApiError(410, "backup_gone", "That backup is no longer on the server. Make a new one")
+    size = path.stat().st_size
+    start, end, status = byte_range(request.headers.get("range"), size)
+    if start == 0:
+        ctx.audit("backup.downloaded", run, details={"device": _device(ctx)})
+        ctx.db.commit()
+    headers = {"Content-Length": str(end - start), "Accept-Ranges": "bytes", "Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="{run.filename}"'}
+    if status == 206:
+        headers["Content-Range"] = f"bytes {start}-{end - 1}/{size}"
+
+    def parts() -> Iterator[bytes]:
+        with path.open("rb") as fh:
+            fh.seek(start)
+            left = end - start
+            while left and (piece := fh.read(min(left, 1 << 20))):
+                left -= len(piece)
+                yield piece
+
+    return StreamingResponse(parts(), status, headers, media_type="application/octet-stream")
+
+
+class ReceiptIn(BaseModel):
+    outcome: Literal["verified", "failed"]
+    sha256: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    reason: str | None = Field(None, max_length=300)
+
+
+@router.post("/ops/backups/{id}/receipt", status_code=204, tags=["ops"])
+def receipt(id: uuid.UUID, body: ReceiptIn, ctx: Owner) -> None:
+    """What happened to a copy on a computer. A verified copy must have the hash that the server recorded."""
+    run = _finished_backup(ctx, id, lock=True)
+    device = _device(ctx)
+    if body.outcome == "failed":
+        ctx.audit("backup.copy_failed", run, details={"device": device, "reason": body.reason})
+    else:
+        if body.sha256 != run.sha256:
+            raise invalid("The copy does not match the backup on the server", sha256="Does not match")
+        copies = list(run.verification.get("copies", []))
+        if not any(c["device"] == device for c in copies):
+            run.verification = {**run.verification, "copies": [*copies, {"device": device, "at": m.now().isoformat()}]}
+            ctx.audit("backup.copy_verified", run, details={"device": device, "sha256": run.sha256})
+    ctx.db.commit()
 
 
 class ScheduleOut(BaseModel):
@@ -443,8 +538,6 @@ def _poll(user_id: uuid.UUID, session_id: uuid.UUID, after: int) -> tuple[list[d
 
 @router.get("/events", tags=["events"], response_class=StreamingResponse)
 async def events(request: Request, db: Db, last_event_id: Annotated[str | None, Header()] = None, cursor: int | None = None, once: bool = False):
-    from ..config import get_settings
-
     session = await run_in_threadpool(load_session, db, request)
     if get_settings().require_mfa and not session.mfa_verified_at:
         raise ApiError(403, "mfa_enrolment_required", "Set up two-step verification to continue")
