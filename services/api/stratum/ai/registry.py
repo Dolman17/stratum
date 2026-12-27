@@ -61,8 +61,13 @@ def speech_model(db: Session) -> str:
 
 def budget(db: Session) -> dict[str, Any]:
     row = db.get(m.Setting, "ai_budget")
-    base = {"monthly_cap": "0.00", "per_task_cap": "0.00", "enabled_providers": [], "terms_verified": []}
+    base = {"monthly_cap": "0.00", "per_task_cap": "0.00", "enabled_providers": [], "terms_verified": [], "default_provider": "local"}
     return {**base, **(row.value if row else {})}
+
+
+def default_provider(db: Session, owner: bool) -> str:
+    """Where the AI buttons send their work. Only the owner may use an outside provider, so other people keep the local model."""
+    return budget(db)["default_provider"] if owner else "local"
 
 
 def spent_this_month(db: Session) -> Decimal:

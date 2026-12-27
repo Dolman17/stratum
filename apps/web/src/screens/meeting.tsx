@@ -6,6 +6,7 @@ import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib
 import { desktop, type CaptureStatus, type Device, type Spool } from "@/lib/desktop";
 import { bytes, clock, dateTime, label, time } from "@/lib/format";
 import { importRecording } from "@/lib/recording";
+import { useAiDone } from "@/ui/ai";
 import { DraftCard, NewDraft } from "@/ui/approval";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Empty, Facts, Load, Note, PageHead, Section, Status, Tabs } from "@/ui/kit";
@@ -70,6 +71,7 @@ function Prepare({ m, open }: P) {
 }
 
 function Questions({ m, open, live, at }: P & { live?: boolean; at?: () => number }) {
+  const asked = useAiDone("The local model is preparing questions. Review them in the AI workbench");
   const q = useGet("/questions", { meeting_id: m.id, limit: 200 });
   const allegations = useGet("/allegations", { matter_id: m.matter_id, limit: 100 }, { enabled: !!m.matter_id }).data?.items ?? [];
   const people = useGet("/participants", { matter_id: m.matter_id, limit: 100 }, { enabled: !!m.matter_id }).data?.items ?? [];
@@ -79,7 +81,7 @@ function Questions({ m, open, live, at }: P & { live?: boolean; at?: () => numbe
   const swap = (i: number, by: number) => act(async () => { const a = items[i], b = items[i + by]; await patch("/questions/{id}", { id: a.id }, { position: b.position === a.position ? a.position + by : b.position }, a.version); await patch("/questions/{id}", { id: b.id }, { position: a.position }, b.version); });
   return (
     <Section title={live ? "Questions" : "Question outline"} action={open && <><FormBtn kind={live ? "quiet" : undefined} text="Add question" title="Add a question" action="Add question" done="Question added" creating fields={fields.slice(0, -1)} save={(v) => post("/questions", undefined, { ...v, meeting_id: m.id, matter_id: m.matter_id ?? undefined, position: (items.at(-1)?.position ?? 0) + 1 } as never)} />
-      {!live && m.matter_id && <Act run={() => post("/meetings/{id}/analyse", { id: m.id }, { task: "meeting_prep", instruction: "" })} done="The local model is preparing questions. Review them in the AI workbench">Suggest questions</Act>}</>}>
+      {!live && m.matter_id && <Act run={() => post("/meetings/{id}/analyse", { id: m.id }, { task: "meeting_prep", instruction: "" })} done={asked}>Suggest questions</Act>}</>}>
       <Load q={q} empty={<p className="text-muted">No questions yet. Write open questions in the order you plan to ask them.</p>}>{() => (
         <ol className="rows">{items.map((x, i) => (
           <li key={x.id} className="flex items-start gap-3 py-2.5">
@@ -325,17 +327,19 @@ function Speakers({ m, open }: P) {
 }
 
 function Minutes({ m, open }: P) {
+  const reading = useAiDone("The local model is reading the transcript. Review the results in the AI workbench");
+  const drafting = useAiDone("The local model is drafting minutes. Review them in the AI workbench");
   const jobs = useGet("/ai/jobs", { client_id: m.client_id, matter_id: m.matter_id, limit: 50 }).data?.items.filter((j) => j.target.id === m.id) ?? [];
   const drafts = useGet("/drafts", { client_id: m.client_id, limit: 100 }).data?.items.filter((d) => d.subject === `Minutes: ${m.title}`) ?? [];
   const analyse = (task: "minutes" | "meeting_extract") => () => post("/meetings/{id}/analyse", { id: m.id }, { task, instruction: "" });
   return (
     <>
-      <Section title="Minutes" action={open && <><FormBtn wide text={m.minutes ? "Edit minutes" : "Write minutes"} title="Minutes" action="Save minutes" done="Minutes saved" initial={m} fields={[{ name: "minutes", type: "textarea", rows: 18 }]} save={(v) => patch("/meetings/{id}", { id: m.id }, v, m.version)} /><Act run={analyse("minutes")} done="The local model is drafting minutes. Review them in the AI workbench">Draft from transcript</Act></>}>
+      <Section title="Minutes" action={open && <><FormBtn wide text={m.minutes ? "Edit minutes" : "Write minutes"} title="Minutes" action="Save minutes" done="Minutes saved" initial={m} fields={[{ name: "minutes", type: "textarea", rows: 18 }]} save={(v) => patch("/meetings/{id}", { id: m.id }, v, m.version)} /><Act run={analyse("minutes")} done={drafting}>Draft from transcript</Act></>}>
         {m.minutes ? <div className="prose max-w-[72ch] whitespace-pre-wrap">{m.minutes}</div> : <Empty>No minutes yet. Write them, or draft them from the transcript and check every line.</Empty>}
         {open && m.minutes && !drafts.length && <div className="mt-4"><NewDraft text="Email minutes" scope={{ client_id: m.client_id!, matter_id: m.matter_id }} initial={{ subject: `Minutes: ${m.title}`, body: m.minutes }} /></div>}
         <div className="mt-4 flex flex-col gap-4">{drafts.map((d) => <DraftCard key={d.id} draft={d} />)}</div>
       </Section>
-      <Section title="Statements, actions and contradictions" action={open && <Act run={analyse("meeting_extract")} done="The local model is reading the transcript. Review the results in the AI workbench">Find in transcript</Act>}>
+      <Section title="Statements, actions and contradictions" action={open && <Act run={analyse("meeting_extract")} done={reading}>Find in transcript</Act>}>
         {jobs.length ? <ul className="rows">{jobs.map((j) => <li key={j.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><Link to={`/ai/${j.id}`}>{label(j.task)}, {dateTime(j.created_at)}</Link><Status value={j.status} /></li>)}</ul> : <p className="text-muted">Nothing has been extracted. Suggested actions become tasks only when you tick them.</p>}
       </Section>
     </>

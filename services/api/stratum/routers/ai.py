@@ -35,7 +35,7 @@ class AiIn(BaseModel):
     task: str = "answer"
     mode: str = "hr_adviser"
     instruction: str = Field("", max_length=20_000)
-    provider: Literal["local", "anthropic", "openai", "handoff"] = "local"
+    provider: Literal["default", "local", "anthropic", "openai", "handoff"] = "local"
     source_version_ids: list[uuid.UUID] = Field([], max_length=200)
     legal_chunk_ids: list[uuid.UUID] = Field([], max_length=50)
     use_search: bool = False
@@ -84,9 +84,10 @@ def create_job(body: AiIn, ctx: Context):
     """Prepare a job and its exact context. Nothing runs or leaves the machine until it is submitted."""
     if body.task not in prompts.TASKS or body.mode not in prompts.MODES:
         raise invalid("Choose a listed task and mode", task="Unknown")
-    if body.provider != "local":
+    provider = registry.default_provider(ctx.db, ctx.is_owner) if body.provider == "default" else body.provider
+    if provider != "local":
         ctx.require_owner()
-    row = m.AiJob(user_id=ctx.user.id, **body.model_dump(exclude={"source_version_ids", "legal_chunk_ids", "use_search"}))
+    row = m.AiJob(user_id=ctx.user.id, provider=provider, **body.model_dump(exclude={"provider", "source_version_ids", "legal_chunk_ids", "use_search"}))
     ctx.check_refs(row)
     ctx.db.add(row)
     ctx.db.flush()
@@ -408,6 +409,7 @@ class BudgetIn(BaseModel):
     per_task_cap: Money
     enabled_providers: list[Literal["anthropic", "openai"]] = []
     terms_verified: list[Literal["anthropic", "openai"]] = []
+    default_provider: Literal["local", "anthropic", "openai"] = "local"
 
 
 class BudgetOut(BudgetIn):
@@ -428,7 +430,10 @@ def read_budget(ctx: Context):
 
 @router.put("/ai/budget", response_model=BudgetOut, tags=["ai"])
 def write_budget(body: BudgetIn, ctx: Owner):
+    chosen = body.default_provider
+    if chosen != "local" and (chosen not in body.enabled_providers or chosen not in body.terms_verified):
+        raise invalid("To use this provider for new requests, allow it and confirm its data-handling terms", default_provider="Not allowed yet")
     put_setting(ctx.db, "ai_budget", body.model_dump(mode="json"))
-    ctx.audit("ai.budget", None, details={"enabled": body.enabled_providers, "monthly_cap": str(body.monthly_cap)})
+    ctx.audit("ai.budget", None, details={"enabled": body.enabled_providers, "monthly_cap": str(body.monthly_cap), "default": chosen})
     ctx.db.commit()
     return _budget(ctx)

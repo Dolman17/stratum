@@ -60,3 +60,23 @@ test("text for an outside AI is redacted, approved exactly, and the answer's cit
   await page.goto(`/matters/${m.id}?tab=tasks`);
   await expect(page.getByText("Ask about the van").first()).toBeVisible();
 });
+
+test("the owner can send every AI request to an outside provider, and go back", async ({ page }) => {
+  const before = await api(page, "GET", "/ai/budget");
+  await page.goto("/settings/ai");
+  await page.getByRole("button", { name: "Change AI and budget" }).click();
+  await dialog(page).getByLabel(/AI for new requests/).selectOption({ label: "Claude API" });
+  await dialog(page).getByLabel("Allow the Claude API").uncheck();
+  await dialog(page).getByRole("button", { name: "Save" }).click();
+  await expect(dialog(page).getByText("Not allowed yet")).toBeVisible();
+  await dialog(page).getByLabel("Allow the Claude API").check();
+  await dialog(page).getByLabel(/Anthropic's data-handling terms/).check();
+  await dialog(page).getByRole("button", { name: "Save" }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByText("AI for new requests", { exact: true })).toBeVisible();
+  expect((await api(page, "GET", "/ai/budget")).default_provider).toBe("anthropic");
+  await page.goto("/ai?new=1");
+  await expect(page.getByLabel(/Where it runs/)).toHaveValue("anthropic");
+  const { spent_this_month: _s, jobs_this_month: _j, ...rest } = before;
+  await api(page, "PUT", "/ai/budget", rest);
+});

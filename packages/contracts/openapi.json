@@ -970,6 +970,7 @@
      "provider": {
       "default": "local",
       "enum": [
+       "default",
        "local",
        "anthropic",
        "openai",
@@ -3492,6 +3493,16 @@
    },
    "BudgetIn": {
     "properties": {
+     "default_provider": {
+      "default": "local",
+      "enum": [
+       "local",
+       "anthropic",
+       "openai"
+      ],
+      "title": "Default Provider",
+      "type": "string"
+     },
      "enabled_providers": {
       "default": [],
       "items": {
@@ -3552,6 +3563,16 @@
    },
    "BudgetOut": {
     "properties": {
+     "default_provider": {
+      "default": "local",
+      "enum": [
+       "local",
+       "anthropic",
+       "openai"
+      ],
+      "title": "Default Provider",
+      "type": "string"
+     },
      "enabled_providers": {
       "default": [],
       "items": {
@@ -38025,7 +38046,7 @@
   },
   "/api/v1/documents/{id}/check": {
    "post": {
-    "description": "Ask the local model to look for contradictions in the current version. The text is supplied as a source, not as instructions.",
+    "description": "Ask the AI chosen in Settings to look for contradictions in the current version. The text is supplied as a source, not as instructions.",
     "operationId": "check_consistency_api_v1_documents__id__check_post",
     "parameters": [
      {
@@ -45537,7 +45558,7 @@
   },
   "/api/v1/intake/{id}/triage": {
    "post": {
-    "description": "Ask the local model for a classification, urgency and suggested reply. Nothing is sent or filed.",
+    "description": "Ask the AI chosen in Settings for a classification, urgency and suggested reply. Nothing is sent or filed.",
     "operationId": "triage_api_v1_intake__id__triage_post",
     "parameters": [
      {
@@ -51042,7 +51063,7 @@
   },
   "/api/v1/meetings/{id}/analyse": {
    "post": {
-    "description": "Local analysis. Results are drafts until reviewed in the AI workbench.",
+    "description": "Analysis by the AI chosen in Settings. Results are drafts until reviewed in the AI workbench.",
     "operationId": "analyse_api_v1_meetings__id__analyse_post",
     "parameters": [
      {

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from conftest import answer
+from conftest import answer, sign_in
 from stratum import models as m
 from stratum.ai import gpu, providers, redaction, verify
 from stratum.config import get_settings
@@ -331,3 +331,64 @@ def test_transcript_quotes_may_carry_the_line_time_but_not_another_speaker_or_wo
     out, unsupported, _ = verify.check({"summary": "", "draft": "", "claims": claims, "items": [], "conflicts": [], "gaps": []}, source)
     assert [c["supported"] for c in out["claims"]] == [True, True, False, False, False] and unsupported == 3
     assert out["claims"][0]["citations"][0]["quote"] == "Nobody else counted it."
+
+
+# --- Which AI the buttons use ------------------------------------------------------------------------------------
+def use(owner, provider, **kw):
+    return owner.call("PUT", "/ai/budget", json={"monthly_cap": "0.50", "per_task_cap": "0.20", "enabled_providers": ["anthropic"], "terms_verified": ["anthropic"], "default_provider": provider}, **kw)
+
+
+def ask_everywhere(who, world, source):
+    """Press every button that starts AI work, and return the jobs."""
+    c = who.post("/captures", {"client_id": world.a["id"], "matter_id": world.case_a["id"], "text": "Call Priya Nandakumar on Friday"})
+    e = who.post("/intake", {"client_id": world.a["id"], "channel": "phone", "subject": "Absence"})
+    who.post(f"/intake/{e['id']}/notes", {"sender": "Mara", "body_text": "Priya Nandakumar is off sick"})
+    d = who.post("/documents", {"client_id": world.a["id"], "matter_id": world.case_a["id"], "title": "Letter", "kind": "letter"})
+    who.post(f"/documents/{d['document']['id']}/versions", {"content": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Dear Priya Nandakumar"}]}]}}, version=d["document"]["version"])
+    k = who.post("/meetings", {"client_id": world.a["id"], "matter_id": world.case_a["id"], "title": "Fact find", "meeting_type": "investigation_interview", "starts_at": "2026-03-05T10:00:00Z", "ends_at": "2026-03-05T11:00:00Z"})
+    who.post(f"/captures/{c['id']}/suggest")
+    who.post(f"/intake/{e['id']}/triage")
+    who.post(f"/documents/{d['document']['id']}/check")
+    who.post(f"/meetings/{k['id']}/analyse", {"task": "meeting_prep"})
+    made = make(who, world, source, provider="default")
+    submit(who, made)
+    return who.get("/ai/jobs?limit=100")["items"]
+
+
+def test_every_button_uses_the_chosen_provider_and_still_waits_for_approval(owner, world, source, work, paid, ollama):
+    assert owner.get("/ai/budget")["default_provider"] == "local"
+    use(owner, "anthropic")
+    jobs = ask_everywhere(owner, world, source)
+    assert len(jobs) == 5
+    assert {(j["provider"], j["status"]) for j in jobs} == {("anthropic", "awaiting_approval")}
+    work()
+    assert paid == [] and ollama.chats == []  # Nothing has left, and the local model was not used instead.
+    for j in jobs:
+        assert "Priya" not in owner.get(f"/ai/jobs/{j['id']}")["redacted_context"]
+        owner.approve(owner.get(f"/approvals/{j['approval_id']}"))
+        owner.post(f"/approvals/{j['approval_id']}/execute")
+    work()
+    assert len(paid) == 5 and not any("Priya" in x for x in paid)
+
+
+def test_the_default_can_go_back_and_needs_an_allowed_provider(owner, world, source, paid, ollama):
+    use(owner, "openai", expect=422)
+    use(owner, "anthropic")
+    use(owner, "local")
+    assert {j["provider"] for j in ask_everywhere(owner, world, source)} == {"local"}
+
+
+def test_only_the_owner_uses_the_outside_default(owner, world, source, paid, ollama, db, http):
+    use(owner, "anthropic")
+    member = sign_in(db, http, "member")
+    owner.post(f"/auth/users/{member.user.id}/access", {"client_id": world.a["id"]})
+    made = member.post("/ai/jobs", {"client_id": world.a["id"], "matter_id": world.case_a["id"], "instruction": "x", "source_version_ids": [source], "provider": "default"})
+    assert made["job"]["provider"] == "local"
+
+
+def test_a_request_longer_than_the_model_allows_is_not_sent(owner, world, source, paid, db):
+    """Some providers charge a higher price for the whole request past a length, so the length set in Settings is a limit."""
+    job = make(owner, world, source, provider="anthropic")
+    db.query(m.AiModel).filter_by(name="test-model").update({"context_tokens": 100})
+    db.commit()
+    assert "too long" in submit(owner, job, expect=409)["message"]

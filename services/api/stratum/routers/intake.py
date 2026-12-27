@@ -136,7 +136,7 @@ def convert(id: uuid.UUID, body: ConvertIn, ctx: Context):
 
 @router.post("/intake/{id}/triage", status_code=202, tags=["intake"])
 def triage(id: uuid.UUID, ctx: Context) -> dict[str, str]:
-    """Ask the local model for a classification, urgency and suggested reply. Nothing is sent or filed."""
+    """Ask the AI chosen in Settings for a classification, urgency and suggested reply. Nothing is sent or filed."""
     from ..ai import runner
 
     email = ctx.get(m.Email, id)

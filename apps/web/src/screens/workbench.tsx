@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-ro
 import { get, patch, post, type S } from "@/lib/api";
 import { useAct, useClients, useGet, useSession } from "@/lib/data";
 import { date, dateTime, label, money } from "@/lib/format";
+import { useAiProvider } from "@/ui/ai";
 import { ApprovalCard } from "@/ui/approval";
 import { Field, Form, FormBtn, type Values } from "@/ui/form";
 import { Act, Btn, Empty, Facts, Load, Note, PageHead, Section, Status } from "@/ui/kit";
@@ -36,6 +37,7 @@ function NewRequest() {
   const [params] = useSearchParams();
   const { owner, canWrite } = useSession();
   const go = useNavigate();
+  const chosen = useAiProvider();
   const law = params.get("law")?.split(",").filter(Boolean) ?? [];
   const [scope, setScope] = useState<Values>({ client_id: params.get("client") ?? "", matter_id: params.get("matter") ?? "" });
   const matter = useGet("/matters/{id}", { id: scope.matter_id }, { enabled: !!scope.matter_id }).data;
@@ -53,7 +55,7 @@ function NewRequest() {
           <Load q={files} empty={<p className="text-muted">There are no sources here yet.</p>}>{({ items }) => <div className="max-h-56 overflow-y-auto rounded border border-line p-2" tabIndex={0} role="group" aria-label="Sources">{items.filter((s) => s.kind !== "template").map((s) => <label key={s.id} className="flex items-start gap-2 py-1"><input type="checkbox" className="mt-1 accent-[var(--action)]" checked={picked.includes(s.id)} onChange={(e) => pick(e.target.checked ? [...picked, s.id] : picked.filter((x) => x !== s.id))} /><span>{s.title} <span className="text-muted">{label(s.kind)}</span></span></label>)}</div>}</Load>
           <p className="mt-1 text-muted">{picked.length ? `${picked.length} chosen.` : "Tick the ones that matter. The AI sees nothing else."}</p></fieldset>}
         {law.length > 0 && <div className="mb-4"><Note>{law.length} passages of law from your research are included.</Note></div>}
-        <Form action="Prepare request" creating initial={{ instruction: params.get("ask") ?? "", mode: params.get("mode") ?? "hr_adviser", task: params.get("task") ?? "answer", provider: "local", redact: true, use_search: false }}
+        {chosen && <Form action="Prepare request" creating initial={{ instruction: params.get("ask") ?? "", mode: params.get("mode") ?? "hr_adviser", task: params.get("task") ?? "answer", provider: chosen, redact: true, use_search: false }}
           fields={[
             { name: "instruction", label: "What do you want?", type: "textarea", rows: 5, required: true }, { name: "task", label: "Kind of work", options: TASKS, required: true }, { name: "mode", label: "Role", options: MODES, required: true },
             { name: "provider", label: "Where it runs", required: true, options: providers.filter((p) => owner || p.id === "local").map((p) => [p.id, `${p.label}${p.ready ? "" : " (not ready)"}`] as const), hint: providers.filter((p) => !p.ready).map((p) => `${p.label}: ${p.detail}.`).join(" ") || undefined },
@@ -64,7 +66,7 @@ function NewRequest() {
             const source_version_ids = await Promise.all(picked.map(newest));
             const made = await post("/ai/jobs", undefined, { ...v, redact: v.provider !== "local" || v.redact, client_id: client || undefined, matter_id: scope.matter_id || undefined, source_version_ids, legal_chunk_ids: law } as never);
             go(`/ai/${made.job.id}`);
-          }} />
+          }} />}
       </div>
     </>
   );

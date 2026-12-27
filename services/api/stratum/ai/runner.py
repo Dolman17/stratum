@@ -22,6 +22,7 @@ from ..services import ingestion, search
 from . import gpu, ollama, prompts, providers, redaction, registry, verify
 
 EXTERNAL = ("anthropic", "openai")
+LABELS = {"local": "local model", "anthropic": "Claude API", "openai": "OpenAI API"}
 # Newer models think before they answer. The thinking counts towards this limit and is charged, so it needs room.
 EXTERNAL_OUTPUT = 8000
 RESERVE = 900  # tokens for the system prompt and instruction
@@ -164,6 +165,9 @@ def submit(ctx: Ctx, row: m.AiJob) -> m.AiJob:
         _queue(ctx.db, row)
         return row
     if row.provider in EXTERNAL:
+        most = registry.external_model(ctx.db, row.provider).context_tokens
+        if int(row.estimated_tokens * 1.25) > most:
+            raise conflict("too_long", f"This request is too long for the model, which is set to {most:,} tokens in Settings. Choose fewer sources")
         registry.check_budget(ctx.db, row, row.estimated_cost)
     approval = ctx.db.get(m.Approval, row.approval_id) if row.approval_id else None
     if approval is None or approval.status in ("rejected", "expired", "used"):
@@ -347,7 +351,7 @@ def after_complete(db: Session, ai: m.AiJob) -> None:
             for item in out.content["items"]:
                 if item["type"] == "classification" and not email.classification:
                     email.classification = item["text"][:60].lower()
-                    email.classification_basis = "Suggested by the local model"
+                    email.classification_basis = f"Suggested by the {LABELS[ai.provider]}"
                 if item["type"] == "urgency" and email.urgency == "unknown" and item["text"].lower().strip(" .") in ("low", "normal", "high"):
                     email.urgency = item["text"].lower().strip(" .")
     elif target.get("kind") == "capture":
@@ -358,16 +362,16 @@ def after_complete(db: Session, ai: m.AiJob) -> None:
 
 
 def create(ctx: Ctx, **values: Any) -> m.AiJob:
-    """Create, build context for and submit a local job from inside another service."""
+    """Create, build context for and submit a job from inside another service. An outside provider still waits for approval."""
     versions, use_search = values.pop("version_ids", []), values.pop("use_search", False)
     inline, legal = values.pop("inline", None), values.pop("legal_ids", None)
-    row = m.AiJob(user_id=ctx.user.id, provider="local", **values)
+    row = m.AiJob(user_id=ctx.user.id, provider=registry.default_provider(ctx.db, ctx.is_owner), **values)
     ctx.check_refs(row)
     ctx.db.add(row)
     ctx.db.flush()
     build_context(ctx, row, versions, use_search, legal, inline)
     submit(ctx, row)
-    ctx.audit("ai.queued", row, details={"task": row.task, "provider": "local"})
+    ctx.audit("ai.queued" if row.provider == "local" else "ai.prepared", row, details={"task": row.task, "provider": row.provider})
     return row
 
 

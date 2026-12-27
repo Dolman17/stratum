@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { download, patch, post, raw, type S } from "@/lib/api";
 import { explain, useAct, useClients, useGet, useSession } from "@/lib/data";
 import { bytes, dateTime, label } from "@/lib/format";
+import { useAiDone } from "@/ui/ai";
 import { ApprovalCard } from "@/ui/approval";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Dialog, Load, Loading, Note, PageHead, Section, Status } from "@/ui/kit";
@@ -17,6 +18,7 @@ export function DocumentEditor() {
 }
 
 function Editor({ d }: { d: S["DocumentFull"] }) {
+  const checking = useAiDone("The local model is checking the text. See the AI workbench");
   const doc = d.document;
   const { canWrite, owner } = useSession();
   const clients = useClients();
@@ -44,7 +46,7 @@ function Editor({ d }: { d: S["DocumentFull"] }) {
           <div role="group" aria-label="View" className="flex gap-1">{(["edit", "preview", "compare"] as const).filter((v) => v !== "edit" || (!d.word_template && canWrite)).map((v) => <Btn key={v} aria-pressed={view === v} className={view === v ? "!bg-raised" : ""} onClick={() => setView(v)}>{{ edit: "Edit", preview: "Page preview", compare: "Compare versions" }[v]}</Btn>)}</div>
           {canWrite && <Btn kind="primary" disabled={!dirty} onClick={save}>Save version</Btn>}
           {dirty && <span className="text-warn">Changes not saved</span>}
-          {canWrite && <Act kind="quiet" disabled={dirty} run={() => post("/documents/{id}/check", { id: doc.id })} done="The local model is checking the text. See the AI workbench">Check consistency</Act>}
+          {canWrite && <Act kind="quiet" disabled={dirty} run={() => post("/documents/{id}/check", { id: doc.id })} done={checking}>Check consistency</Act>}
         </div>
         {d.current.ai_generated && <div className="mb-4"><Note>This version contains AI-written text. It stays a draft until a person has reviewed and approved it.</Note></div>}
         {d.word_template && <div className="mb-4"><Note>This document uses a Word template, so its layout is fixed. Fill in the fields, then check the page preview.</Note></div>}

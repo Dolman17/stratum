@@ -417,7 +417,7 @@ class AnalyseIn(BaseModel):
 
 @router.post("/meetings/{id}/analyse", response_model=AiJobRef, status_code=202, tags=["meetings"])
 def analyse(id: uuid.UUID, body: AnalyseIn, ctx: Context):
-    """Local analysis. Results are drafts until reviewed in the AI workbench."""
+    """Analysis by the AI chosen in Settings. Results are drafts until reviewed in the AI workbench."""
     meeting = ctx.get(m.Meeting, id)
     versions: list[uuid.UUID] = []
     if body.task == "meeting_prep":

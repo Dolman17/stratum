@@ -233,7 +233,7 @@ def compare(id: uuid.UUID, ctx: Context, before: int, after: int):
 
 @router.post("/documents/{id}/check", status_code=202, tags=["documents"])
 def check_consistency(id: uuid.UUID, ctx: Context) -> dict[str, str]:
-    """Ask the local model to look for contradictions in the current version. The text is supplied as a source, not as instructions."""
+    """Ask the AI chosen in Settings to look for contradictions in the current version. The text is supplied as a source, not as instructions."""
     from ..ai import runner
 
     d = ctx.get(m.Document, id)

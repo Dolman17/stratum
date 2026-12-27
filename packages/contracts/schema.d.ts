@@ -1724,7 +1724,7 @@ export interface paths {
         put?: never;
         /**
          * Check Consistency
-         * @description Ask the local model to look for contradictions in the current version. The text is supplied as a source, not as instructions.
+         * @description Ask the AI chosen in Settings to look for contradictions in the current version. The text is supplied as a source, not as instructions.
          */
         post: operations["check_consistency_api_v1_documents__id__check_post"];
         delete?: never;
@@ -2522,7 +2522,7 @@ export interface paths {
         put?: never;
         /**
          * Triage
-         * @description Ask the local model for a classification, urgency and suggested reply. Nothing is sent or filed.
+         * @description Ask the AI chosen in Settings for a classification, urgency and suggested reply. Nothing is sent or filed.
          */
         post: operations["triage_api_v1_intake__id__triage_post"];
         delete?: never;
@@ -3189,7 +3189,7 @@ export interface paths {
         put?: never;
         /**
          * Analyse
-         * @description Local analysis. Results are drafts until reviewed in the AI workbench.
+         * @description Analysis by the AI chosen in Settings. Results are drafts until reviewed in the AI workbench.
          */
         post: operations["analyse_api_v1_meetings__id__analyse_post"];
         delete?: never;
@@ -5704,7 +5704,7 @@ export interface components {
              * @default local
              * @enum {string}
              */
-            provider: "local" | "anthropic" | "openai" | "handoff";
+            provider: "default" | "local" | "anthropic" | "openai" | "handoff";
             /**
              * Redact
              * @default true
@@ -6565,6 +6565,12 @@ export interface components {
         /** BudgetIn */
         BudgetIn: {
             /**
+             * Default Provider
+             * @default local
+             * @enum {string}
+             */
+            default_provider: "local" | "anthropic" | "openai";
+            /**
              * Enabled Providers
              * @default []
              */
@@ -6581,6 +6587,12 @@ export interface components {
         };
         /** BudgetOut */
         BudgetOut: {
+            /**
+             * Default Provider
+             * @default local
+             * @enum {string}
+             */
+            default_provider: "local" | "anthropic" | "openai";
             /**
              * Enabled Providers
              * @default []
