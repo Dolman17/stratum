@@ -1,12 +1,13 @@
 use crate::{
-    audio, capture, hotkeys,
+    audio, backup, capture, hotkeys,
     state::{App, DEVELOPMENT},
     windows,
 };
-use capture_core::{Error, hotkeys::Outcome, spool::Listed};
+use capture_core::{Error, backup as core, hotkeys::Outcome, spool::Listed};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::{collections::HashMap, path::PathBuf};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 type Answer<T> = Result<T, String>;
 
@@ -168,4 +169,50 @@ pub async fn open_panel(app: AppHandle, meeting_id: String) -> Answer<()> {
 pub async fn hotkeys_set(app: AppHandle, keys: HashMap<String, String>) -> Answer<Vec<Outcome>> {
     app.state::<App>().change(|c| c.hotkeys = keys.clone()).map_err(|e| e.to_string())?;
     Ok(hotkeys::register(&app, &keys))
+}
+
+#[tauri::command]
+pub async fn backup_view(app: AppHandle) -> Answer<backup::View> {
+    work(&app, |app, _| Ok(backup::view(app))).await
+}
+
+#[tauri::command]
+pub async fn backup_settings(app: AppHandle, settings: core::Settings, start_with_windows: bool) -> Answer<()> {
+    work(&app, move |app, _| backup::save(app, settings, start_with_windows)).await
+}
+
+#[tauri::command]
+pub async fn backup_choose_folder(app: AppHandle) -> Answer<Option<PathBuf>> {
+    work(&app, |app, _| Ok(backup::choose_folder(app))).await
+}
+
+#[tauri::command]
+pub async fn backup_open_folder(app: AppHandle) -> Answer<()> {
+    work(&app, |app, s| {
+        let folder = s.backups.book.data().settings.folder;
+        core::folder_ready(&folder)?;
+        app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|_| Error::invalid("Windows could not open the folder"))
+    })
+    .await
+}
+
+/// Answers when the backup has finished or failed. Progress is sent as events.
+#[tauri::command]
+pub async fn backup_now(app: AppHandle) -> Answer<()> {
+    work(&app, |app, _| backup::run(app).map_err(Error::Invalid)).await
+}
+
+#[tauri::command]
+pub async fn backup_later(app: AppHandle) -> Answer<()> {
+    work(&app, |app, _| backup::later(app)).await
+}
+
+#[tauri::command]
+pub async fn backup_check(app: AppHandle, id: String) -> Answer<()> {
+    work(&app, move |_, s| core::check(&s.backups.book, &id, jiff::Timestamp::now())).await
+}
+
+#[tauri::command]
+pub async fn backup_test_reminder(app: AppHandle) -> Answer<core::Answer> {
+    work(&app, |app, _| backup::test(app)).await
 }

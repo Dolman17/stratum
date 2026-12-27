@@ -19,6 +19,14 @@ fn main() {
         "spool_discard",
         "open_panel",
         "hotkeys_set",
+        "backup_view",
+        "backup_settings",
+        "backup_choose_folder",
+        "backup_open_folder",
+        "backup_now",
+        "backup_later",
+        "backup_check",
+        "backup_test_reminder",
     ];
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands))).expect("the app manifest is valid");
 }

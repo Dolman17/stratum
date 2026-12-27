@@ -49,6 +49,28 @@ jobs:
           Start-Sleep 10
           if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
           Stop-Process $app
+          # A reminder that is due must appear without the main window, with three buttons, above other programs. Later must be remembered.
+          $config = Join-Path $env:APPDATA "uk.stratum.desktop"
+          New-Item -ItemType Directory -Force $config | Out-Null
+          @{ host = "https://stratum.not-real.ts.net" } | ConvertTo-Json | Set-Content "$config\settings.json"
+          @{ settings = @{ folder = "$env:RUNNER_TEMP\Backups"; reminder = @{ enabled = $true; time = "00:00"; zone = "Europe/London"; snooze_minutes = 60 } } } | ConvertTo-Json -Depth 5 | Set-Content "$config\backups.json"
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          Add-Type 'using System; using System.Runtime.InteropServices; public class Style { [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr w, int i); }'
+          $ui = [System.Windows.Automation.AutomationElement]
+          $find = { param($in, $scope, $name) $in.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name))) }
+          $app = Start-Process "$folder\stratum-desktop.exe" -ArgumentList "--background" -PassThru
+          $box = $null
+          foreach ($n in 1..60) { Start-Sleep 1; $box = & $find $ui::RootElement "Descendants" "Stratum backup"; if ($box) { break } }
+          if (-not $box) { throw "The reminder did not appear" }
+          foreach ($name in "Yes, back up now", "Later", "No, skip today") { if (-not (& $find $box "Descendants" $name)) { throw "The reminder has no button: $name" } }
+          if (([Style]::GetWindowLong([IntPtr]$box.Current.NativeWindowHandle, -20) -band 8) -eq 0) { throw "The reminder is not above other programs" }
+          if ((Get-Process -Id $app.Id).MainWindowTitle -eq "Stratum") { throw "The main window opened by itself" }
+          (& $find $box "Descendants" "Later").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          Start-Sleep 3
+          if (-not (Get-Content "$config\backups.json" -Raw | ConvertFrom-Json).answers.snoozed) { throw "Later was not remembered" }
+          Start-Sleep 20
+          if (& $find $ui::RootElement "Descendants" "Stratum backup") { throw "The reminder came back too soon" }
+          Stop-Process $app
           Start-Process "$folder\uninstall.exe" -ArgumentList "/S" -Wait
       - uses: actions/upload-artifact@v4
         with:

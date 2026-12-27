@@ -1,7 +1,8 @@
-use crate::{capture::Capture, vault};
+use crate::{backup::Backups, capture::Capture, vault};
 use capture_core::{
     Error, Result,
     api::{Client, Started},
+    backup::Book,
     hotkeys::ACTIONS,
     spool::Store,
 };
@@ -19,10 +20,11 @@ use tauri::{AppHandle, Manager};
 pub struct Config {
     pub host: String,
     pub hotkeys: HashMap<String, String>,
+    pub told_about_tray: bool,
 }
 impl Default for Config {
     fn default() -> Self {
-        Self { host: String::new(), hotkeys: ACTIONS.iter().map(|(a, k)| ((*a).into(), (*k).into())).collect() }
+        Self { host: String::new(), hotkeys: ACTIONS.iter().map(|(a, k)| ((*a).into(), (*k).into())).collect(), told_about_tray: false }
     }
 }
 
@@ -33,6 +35,7 @@ pub struct App {
     pub store: Arc<Store>,
     pub pending: Mutex<Option<Started>>,
     pub capture: Capture,
+    pub backups: Backups,
 }
 
 /// A local HTTP server is accepted only in development builds.
@@ -46,7 +49,9 @@ impl App {
         config.host = capture_core::host::check(&config.host, DEVELOPMENT).unwrap_or_default();
         let store = Arc::new(Store::open(app.path().app_local_data_dir()?.join("spool"), vault::spool_key()?)?);
         let client = (!config.host.is_empty()).then(|| Arc::new(Client::new(&config.host, Box::new(vault::Windows))));
-        Ok(Self { file, config: Mutex::new(config), client: Mutex::new(client), store, pending: Mutex::new(None), capture: Capture::default() })
+        let documents = app.path().document_dir().or_else(|_| app.path().home_dir())?;
+        let backups = Backups::new(Book::open(file.with_file_name("backups.json"), documents.join("Stratum").join("Backups")));
+        Ok(Self { file, config: Mutex::new(config), client: Mutex::new(client), store, pending: Mutex::new(None), capture: Capture::default(), backups })
     }
 
     pub fn config(&self) -> Config {

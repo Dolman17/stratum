@@ -4,7 +4,7 @@ use crate::{
     recorder::LiveClip,
     spool::{Meta, hex},
 };
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -53,6 +53,22 @@ pub struct Recording {
 pub struct Upload {
     pub recording: Recording,
     pub received: Vec<u32>,
+}
+
+/// An encrypted backup on the server.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Archive {
+    pub id: String,
+    pub filename: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Deserialize)]
+pub struct BackupState {
+    pub status: String,
+    pub error: Option<String>,
+    pub backup: Option<Archive>,
 }
 
 pub struct Client {
@@ -107,7 +123,7 @@ impl Client {
             _ => Error::Offline,
         })?;
         let status = reply.status().as_u16();
-        let data = reply.body_mut().with_config().limit(4 * 1024 * 1024).read_to_vec().map_err(|_| Error::Offline)?;
+        let data = reply.body_mut().with_config().limit(crate::backup::PART + 1024 * 1024).read_to_vec().map_err(|_| Error::Offline)?;
         if (200..300).contains(&status) {
             return Ok(data);
         }
@@ -243,11 +259,38 @@ impl Client {
     pub fn complete(&self, recording: &str, parts: u32, sha256: &str) -> Result<Recording> {
         self.call("POST", &format!("/recordings/{}/complete", id(recording)?), json!({ "total_chunks": parts, "sha256": sha256 }))
     }
+
+    // --- Backups ---
+    /// Ask for a fresh backup. The server joins this to one that is already running.
+    pub fn request_backup(&self) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Asked {
+            job_id: String,
+        }
+        self.call::<Asked>("POST", "/ops/backups/copies", json!({})).map(|a| a.job_id)
+    }
+
+    pub fn backup_state(&self, job: &str) -> Result<BackupState> {
+        self.call("GET", &format!("/ops/backups/copies/{}", id(job)?), Value::Null)
+    }
+
+    /// The bytes from `start` up to, but not including, `end`.
+    pub fn backup_part(&self, backup: &str, start: u64, end: u64) -> Result<Vec<u8>> {
+        let range = format!("bytes={start}-{}", end - 1);
+        let data = self.signed("GET", &format!("/ops/backups/{}/archive", id(backup)?), || Body::None, &[("Range", &range)])?;
+        if data.len() as u64 == end - start { Ok(data) } else { Err(Error::Offline) }
+    }
+
+    pub fn backup_receipt(&self, backup: &str, verified: bool, sha256: Option<&str>, reason: Option<&str>) -> Result<()> {
+        let reason = reason.map(|r| r.chars().take(300).collect::<String>());
+        let body = if verified { json!({ "outcome": "verified", "sha256": sha256 }) } else { json!({ "outcome": "failed", "reason": reason }) };
+        self.signed("POST", &format!("/ops/backups/{}/receipt", id(backup)?), || Body::Json(body.clone()), &[]).map(drop)
+    }
 }
 
 /// Identifiers go into addresses, so only real ones are accepted.
 fn id(text: &str) -> Result<uuid::Uuid> {
-    uuid::Uuid::parse_str(text).map_err(|_| Error::invalid("That meeting or recording was not found"))
+    uuid::Uuid::parse_str(text).map_err(|_| Error::invalid("That record was not found"))
 }
 fn parse<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
     serde_json::from_slice(data).map_err(|_| Error::invalid("The server sent an answer this version does not understand. Update the Windows app"))

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-backup-later"
+description = "Enables the backup_later command without any pre-configured scope."
+commands.allow = ["backup_later"]
+
+[[permission]]
+identifier = "deny-backup-later"
+description = "Denies the backup_later command without any pre-configured scope."
+commands.deny = ["backup_later"]

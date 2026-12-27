@@ -73,7 +73,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libreoffice-writer-nogui postgresql-client-16
       - run: uv sync --frozen --all-packages
       - run: npm ci --ignore-scripts && npm run build && npx playwright install --with-deps chromium
-      - run: cargo build -p capture-core --example server_check
+      - run: cargo build -p capture-core --examples
         working-directory: apps/desktop
       - run: npx playwright test
       - uses: actions/upload-artifact@v4
