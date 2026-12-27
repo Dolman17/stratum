@@ -1,5 +1,5 @@
 # Benchmark record
-**No results exist for the target server yet.** Nothing in Stratum assumes a speed for it. Run each benchmark in Settings, AI, or as below, and copy the figures here.
+**No results exist for the target server yet.** Nothing in Stratum assumes a speed for it. Run each benchmark in Settings, AI and budget (Measure), or as below, and copy the figures here.
 
 Expected fit on a GTX 1080 (8 GB), to be confirmed: a 7B or 8B model at Q4 with an 8k context, or Whisper small or medium at INT8, one at a time. A 14B model needs the processor as well, so it is for overnight work.
 
