@@ -59,7 +59,18 @@ Every use of `new_session`, `get_db` and `connect` was read, and the whole test 
 | Real containers: every process reports, PostgreSQL is stopped and started, the API is not restarted | `tests/install.py` |
 | Incident, failures and long runs | `tests/reliability/` |
 
-Long runs: in progress, see the pull request.
+Long runs of mixed use (`endurance.py`), on a development computer with made-up data:
+
+| | 30 minutes | 2 hours, lighter load |
+|---|---|---|
+| Ran for | 30 min, completed | Stopped by the test session's time limit after the reading at 1 h 59 min, before its closing checks |
+| Requests | 90,323 | 218,395 at the last reading |
+| Failed | 0 | None in the server's log. The requesters' own count was lost |
+| Connections in use | Peak 16 of 16, 0 at the end | 0 to 3 at each ten-minute reading, 0 at the last reading. Not checked after the end |
+| Gave up waiting for a connection | 0, longest wait 0.27 s | Not reported |
+| Memory, including the load generator | 321 MiB at 5 min, 350 MiB at 30 min | 299 MiB at 10 min, 319 MiB at 1 h, 329 MiB at the last reading |
+
+An earlier 30-minute run had 5 false "not ready" answers in 87,335 requests: readiness failed whenever the pool was full for an instant. That was corrected, with a test, before the runs above. Memory of the server alone, without the load generator, levelled off as it did with the old code. No overnight run was done.
 
 `recovery.py` cuts and refuses connections, restarts PostgreSQL, locks a table and stops Redis while nine readers carry on. In every case liveness kept answering, refused requests got a 503, everything was back as soon as the fault ended, and no connection was left in use. A slow Ollama and slow providers are covered by the tests that show no connection is held while waiting for them.
 
@@ -73,7 +84,7 @@ Long runs: in progress, see the pull request.
 | Liveness and readiness | Tested |
 | Pool counts, history, incidents, System health | Tested |
 | Failure and recovery | Tested here, and with real containers in CI |
-| 30-minute and 2-hour runs | See above |
+| 30-minute run, and a 2-hour run stopped just before its end | See above |
 | Overnight run | Not done |
 | Server: upgrade, checks and observation | Blocked. Needs your approval and your server |
 
