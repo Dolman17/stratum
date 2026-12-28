@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { patch, post, type S } from "@/lib/api";
 import { useAct, useClients, useGet, useSession } from "@/lib/data";
-import { dateTime, fromInput, label } from "@/lib/format";
+import { dateTime, fromInput, isDate, label } from "@/lib/format";
 import { useAiDone } from "@/ui/ai";
 import { FormBtn } from "@/ui/form";
 import { Act, Btn, Load, Section, Status } from "@/ui/kit";
@@ -23,7 +23,7 @@ function Note({ c }: { c: S["stratum__crud__CaptureOut"] }) {
   const { canWrite } = useSession();
   const clients = useClients();
   const act = useAct();
-  const [rows, setRows] = useState<Row[]>(() => (c.suggestions as Suggestion[]).filter((s) => KINDS.includes(s.type)).map((s) => ({ ...s, on: false })));
+  const [rows, setRows] = useState<Row[]>(() => (c.suggestions as Suggestion[]).filter((s) => KINDS.includes(s.type)).map((s) => ({ ...s, date: isDate(s.date) ? s.date : null, on: false })));
   const change = (i: number, next: Partial<Row>) => setRows((all) => all.map((r, n) => (n === i ? { ...r, ...next } : r)));
   const chosen = rows.filter((r) => r.on);
   return (

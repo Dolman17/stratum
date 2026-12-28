@@ -8,6 +8,12 @@ const PARTS = part({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2
 export const date = (v?: string | null) => (v ? DATE.format(new Date(v)) : "");
 export const time = (v?: string | null) => (v ? TIME.format(new Date(v)) : "");
 export const dateTime = (v?: string | null) => (v ? `${date(v)}, ${time(v)}` : "");
+/** Whether text from an AI is a real calendar date. A browser reads "5 January" as 2001 and moves 31 February into March. */
+export function isDate(v?: string | null): v is string {
+  if (!v || !/^\d{4}-\d{2}-\d{2}(T|$)/.test(v)) return false;
+  const day = new Date(`${v.slice(0, 10)}T00:00Z`);
+  return !Number.isNaN(Date.parse(v)) && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === v.slice(0, 10);
+}
 export const longDate = (v: string | Date) => LONG.format(new Date(v));
 
 function wall(at: Date) {
