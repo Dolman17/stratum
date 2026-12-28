@@ -88,11 +88,21 @@ def external_model(db: Session, provider: str) -> m.AiModel:
     return row
 
 
+def _task_cap(caps: dict[str, Any], job: m.AiJob) -> Decimal:
+    return min([Decimal(caps["per_task_cap"])] + ([job.cost_cap] if job.cost_cap is not None else []))
+
+
+def room_for(db: Session, job: m.AiJob) -> Decimal:
+    """What a request may set aside for a long answer. Several are often prepared together, so none may hold much of the month."""
+    caps = budget(db)
+    return min(_task_cap(caps, job), (Decimal(caps["monthly_cap"]) - spent_this_month(db)) / 10)
+
+
 def check_budget(db: Session, job: m.AiJob, estimate: Decimal) -> None:
     """Hard caps, using the worst-case cost. Queued jobs count as already spent."""
     db.execute(text("SELECT pg_advisory_xact_lock(7204)"))
     caps = budget(db)
-    per_task = min([Decimal(caps["per_task_cap"])] + ([job.cost_cap] if job.cost_cap is not None else []))
+    per_task = _task_cap(caps, job)
     if estimate > per_task:
         raise conflict("over_task_cap", f"This could cost up to £{estimate:.4f}. The cap for one task is £{per_task:.2f}")
     reserved = db.scalar(

@@ -1,6 +1,7 @@
 """AI routing, verification, redaction, approval and budgets (gates A13, A14). A local HTTP stand-in replaces the model."""
 
 import json
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -8,7 +9,7 @@ import httpx
 import pytest
 from conftest import answer, sign_in
 from stratum import models as m
-from stratum.ai import gpu, providers, redaction, verify
+from stratum.ai import gpu, providers, redaction, runner, verify
 from stratum.config import get_settings
 from stratum.crypto import decrypt_json
 from stratum.jobs import Defer, claim, enqueue, execute, job
@@ -143,22 +144,58 @@ def test_external_job_needs_approval_and_respects_caps(owner, world, source, wor
     submit(owner, make(owner, world, source, provider="anthropic"), expect=409)
 
 
-def test_an_outside_model_has_room_to_think_and_the_cap_covers_it(owner, world, source, work, paid, db, monkeypatch):
-    """Newer models think before they answer. The thinking counts towards the answer limit and is charged."""
+@pytest.fixture
+def cut_off(owner, world, source, work, paid, monkeypatch):
+    """Sends a request to a model that always uses its whole limit. Returns the limits it was given and the finished request."""
     limits = []
     monkeypatch.setattr(providers, "call", lambda provider, model, system, user, limit: limits.append(limit) or {
         "text": '{"summary": "cut', "input_tokens": 1000, "output_tokens": limit, "latency_ms": 5, "refused": False, "truncated": True})  # fmt: skip
-    job = submit(owner, make(owner, world, source, provider="anthropic"))
-    assert Decimal(job["job"]["estimated_cost"]) >= Decimal("0.08")  # 8,000 tokens at £10 a million.
-    approval = owner.get(f"/approvals/{job['job']['approval_id']}")
-    owner.approve(approval)
-    owner.post(f"/approvals/{approval['id']}/execute")
-    work()
-    assert limits == [8000]  # Asked once. A second try would be charged again.
-    done = owner.get(f"/ai/jobs/{job['job']['id']}")
+
+    def go(before_run=lambda job: None, **caps):
+        owner.call("PUT", "/ai/budget", json={"monthly_cap": "5.00", "per_task_cap": "0.50", "enabled_providers": ["anthropic"], "terms_verified": ["anthropic"]} | caps)
+        job = submit(owner, make(owner, world, source, provider="anthropic"))
+        approval = owner.get(f"/approvals/{job['job']['approval_id']}")
+        owner.approve(approval)
+        owner.post(f"/approvals/{approval['id']}/execute")
+        before_run(job)
+        work()
+        return limits, owner.get(f"/ai/jobs/{job['job']['id']}")
+
+    return go
+
+
+def test_an_outside_model_has_room_to_think_and_the_cap_covers_it(owner, cut_off):
+    """Newer models think before they answer. The thinking counts towards the answer limit and is charged."""
+    limits, done = cut_off()
+    assert Decimal(done["job"]["estimated_cost"]) >= Decimal("0.20")  # 20,000 tokens at £10 a million.
+    assert len(limits) == 1 and 19_990 <= limits[0] <= 20_000  # Asked once. A second try would be charged again.
     assert done["job"]["status"] == "failed" and "cut off" in done["job"]["error"]
     assert done["runs"][0]["status"] == "failed" and "cut off" in done["runs"][0]["error"]
-    assert Decimal(str(owner.get("/ai/budget")["spent_this_month"])) == Decimal("0.0820")
+    assert Decimal(str(owner.get("/ai/budget")["spent_this_month"])) <= Decimal(done["job"]["estimated_cost"])
+
+
+@pytest.mark.parametrize("caps", [{"per_task_cap": "0.12"}, {"monthly_cap": "1.20"}])
+def test_a_low_cap_shortens_the_answer_before_it_refuses_the_request(cut_off, caps):
+    limits, done = cut_off(**caps)
+    assert Decimal(done["job"]["estimated_cost"]) <= Decimal("0.12")
+    assert 8_000 < limits[0] < 12_000
+
+
+def test_a_request_never_costs_more_than_was_approved(owner, cut_off, db):
+    """Such as one that was approved before an upgrade, or before the caps were raised."""
+
+    def approved_for_less(job):
+        db.query(m.AiJob).filter_by(id=uuid.UUID(job["job"]["id"])).update({"estimated_cost": Decimal("0.0850")})
+        db.commit()
+
+    limits, done = cut_off(approved_for_less)
+    assert 8_000 <= limits[0] <= 8_500
+    assert Decimal(str(owner.get("/ai/budget")["spent_this_month"])) <= Decimal("0.0850")
+
+
+def test_openai_keeps_its_limit(db):
+    model = m.AiModel(provider="openai", input_price=Decimal(1), output_price=Decimal(1))
+    assert runner.answer_limit(model, 1000, Decimal(100)) == 8000
 
 
 def test_provider_request_shapes(monkeypatch):
