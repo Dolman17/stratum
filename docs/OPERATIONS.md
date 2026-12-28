@@ -117,6 +117,8 @@ To make every AI button use that provider, for example until the server has a gr
 
 You still approve the exact text of each request. Only the owner's requests go outside. Search and transcription stay on this server. To go back, set **AI for new requests** to the local model.
 
+A Claude model may write up to 20,000 tokens, which includes its thinking. The answer is kept shorter, down to 8,000, when 20,000 would cost more than your limit for one request or a tenth of what is left for the month. The limit is set from the estimate that you approved, so raising a budget later does not make a waiting request dearer. An OpenAI model may write up to 8,000.
+
 **How secrets are kept.** They are encrypted with the master key, in the database and so in backups. They can be replaced or removed, but no page or address ever shows them again. The audit log records each change without the secret.
 
 **Settings made earlier in files** (`STRATUM_GOOGLE_CLIENT_ID` in `.env`, `infra/secrets/google_client_secret` and the others) still work. A value entered in the app is used instead, and Remove goes back to the file.

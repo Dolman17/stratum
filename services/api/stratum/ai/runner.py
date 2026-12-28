@@ -25,15 +25,30 @@ EXTERNAL = ("anthropic", "openai")
 LABELS = {"local": "local model", "anthropic": "Claude API", "openai": "OpenAI API"}
 # Newer models think before they answer. The thinking counts towards this limit and is charged, so it needs room.
 EXTERNAL_OUTPUT = 8000
+# Claude models allow far more. This is about the most that can safely be waited for in one reply.
+CLAUDE_OUTPUT = 20_000
 RESERVE = 900  # tokens for the system prompt and instruction
 SPECIAL = ("health", "medical", "disab", "pregnan", "religio", "belief", "ethnic", "race", "sexual", "trade union", "sickness", "diagnos", "mental")
 MIN_CONTEXT = 1200
 
 
-def out_tokens(task: str, provider: str = "local") -> int:
-    if provider in EXTERNAL:
-        return EXTERNAL_OUTPUT
+def out_tokens(task: str) -> int:
     return prompts.OUTPUT_TOKENS.get(task, 1500)
+
+
+def answer_limit(model: m.AiModel, tokens: int, most: Decimal) -> int:
+    """The longest answer from an outside model that costs no more than `most`, but never under the usual limit."""
+    if model.provider != "anthropic":
+        return EXTERNAL_OUTPUT
+    if not model.output_price:
+        return CLAUDE_OUTPUT
+    left = most - providers.cost(model, _with_margin(tokens), 0)
+    return max(EXTERNAL_OUTPUT, min(CLAUDE_OUTPUT, int(left * 1_000_000 / model.output_price)))
+
+
+def _with_margin(tokens: int) -> int:
+    """A quarter more, because the token count is an estimate and the cap is hard."""
+    return int(tokens * 1.25)
 
 
 def sensitivity(texts: list[str]) -> str:
@@ -147,8 +162,8 @@ def refresh(db: Session, row: m.AiJob, edited: str | None = None) -> None:
     row.estimated_cost = Decimal(0)
     if row.provider in EXTERNAL:
         model = registry.external_model(db, row.provider)
-        # A margin of a quarter, because the token count is an estimate and the cap is hard.
-        row.estimated_cost = providers.cost(model, int(tokens * 1.25), out_tokens(row.task, row.provider))
+        limit = answer_limit(model, tokens, registry.room_for(db, row))
+        row.estimated_cost = providers.cost(model, _with_margin(tokens), limit)
 
 
 def package(row: m.AiJob) -> dict[str, Any]:
@@ -306,7 +321,7 @@ def _external(db: Session, ai: m.AiJob) -> dict[str, Any]:
     ai.status = "running"
     db.commit()
     system, user = prompts.system(ai.mode), ai.redacted_context or ""
-    reply = providers.call(ai.provider, model.name, system, user, out_tokens(ai.task, ai.provider))
+    reply = providers.call(ai.provider, model.name, system, user, answer_limit(model, ai.estimated_tokens, ai.estimated_cost))
     run = m.AiRun(
         ai_job_id=ai.id, provider=ai.provider, model=model.name, prompt_version=prompts.version(ai.mode, ai.task), prompt_hash=prompts.digest(system, user),
         input_tokens=reply["input_tokens"], output_tokens=reply["output_tokens"], latency_ms=reply["latency_ms"],
