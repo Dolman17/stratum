@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..converter.core import html_text
+from ..db import outside
 from ..errors import ApiError, invalid
 from ..events import emit
 from ..integrations.base import http
@@ -83,6 +84,7 @@ def _delay(url: str) -> float:
 
 def fetch(url: str, resolve: bool = True) -> tuple[bytes, str]:
     """Only the address is sent. No question, client name or case detail ever leaves the machine."""
+    outside()
     try:
         with http(30) as client:
             for _ in range(5):

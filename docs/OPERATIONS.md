@@ -152,6 +152,45 @@ docker compose config
 docker compose run --rm migrate
 ```
 
+## Database connections and health
+Open Settings, System health. It shows each process's connections, each service, a history and incidents. The figures come from the processes themselves every 15 seconds. When PostgreSQL is down and you cannot sign in, this shows the same on the server:
+```bash
+docker compose exec api stratum health
+```
+This shows how PostgreSQL sees its connections. It shows no query and changes nothing:
+```bash
+docker compose exec db psql -U postgres -d stratum -c "select application_name, state, count(*), max(now() - state_change) as longest from pg_stat_activity where datname = 'stratum' group by 1, 2 order by 1, 2"
+```
+This shows the lines about overload, incidents and recovery. The reference on an incident is in them:
+```bash
+docker compose logs --since 24h api worker worker-gpu scheduler | grep -E '"stratum.(pool|health)"|"status": 503'
+```
+
+**What the states mean.** Elevated is from 60% of the connections, high from 85%. Exhausted means that all were in use or a request gave up waiting. A short burst is normal. If it stays high or incidents return, open the details of that process: a long "Longest in use now" points to something slow, and a rising "Second one taken by the same request" is a fault in Stratum to report.
+
+**If the API is unhealthy.** Docker does not restart a container for being unhealthy, only when it stops. The API recovers by itself when PostgreSQL or Redis returns. If `docker compose ps` still shows it as unhealthy after five minutes, keep the evidence first, then restart only the API. No data is lost, and unfinished requests can be sent again:
+```bash
+docker compose logs --since 2h api > ~/stratum-api-$(date +%F-%H%M).log
+```
+```bash
+docker compose restart api
+```
+
+**Settings.** The defaults fit this server. To change one, add it to `.env` and run `infra/stratum.sh up`.
+
+| Setting | Default | |
+|---|---|---|
+| `STRATUM_DATABASE_POOL_SIZE`, `STRATUM_DATABASE_MAX_OVERFLOW` | 8, 8 | Connections kept, and extra when busy, for each process |
+| `STRATUM_DATABASE_POOL_TIMEOUT_SECONDS` | 5 | Wait for a free one before answering 503 |
+| `STRATUM_DATABASE_CONNECT_TIMEOUT_SECONDS` | 5 | Wait for PostgreSQL to accept a new one |
+| `STRATUM_DATABASE_STATEMENT_TIMEOUT_SECONDS` | 60 | Longest query of a request. Jobs have no limit. 0 is none |
+| `STRATUM_DATABASE_IDLE_TRANSACTION_SECONDS` | 120 | Longest idle transaction of a request. 0 is none |
+| `STRATUM_DATABASE_SLOW_HOLD_SECONDS` | 10 | Longer use of a connection is logged |
+| `STRATUM_POOL_ELEVATED_PERCENT`, `STRATUM_POOL_HIGH_PERCENT` | 60, 85 | Limits for the states |
+| `STRATUM_MONITOR_INTERVAL_SECONDS` | 15 | How often each process reports |
+
+**Do the sum before raising the pool.** PostgreSQL allows 120, and keeps 3 of them for itself. At most, the API uses 16 and one for its check, each CPU worker process 16 (there are two), the GPU worker 16, and the scheduler 16 and one for its lock: 82. Every further CPU worker adds up to 16.
+
 ## Backups
 A backup runs every night. It holds an encrypted copy of the database and the files, which are already encrypted. Each week Stratum restores the newest one into a temporary database and compares it. Proposed targets are to lose at most 24 hours of work and to be running again within 4 hours. Time a real restore on your own server before you rely on the second.
 

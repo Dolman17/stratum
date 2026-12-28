@@ -17,14 +17,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response, Streamin
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 
-from .. import approvals, audit, connections
+from .. import approvals, audit, connections, health
 from .. import models as m
 from ..config import get_settings
 from ..context import Context, Ctx, Db, Owner, load_session, token_hash
 from ..crud import IfMatch, Page, Resource, byte_range, check_version, paginate, read_schema
 from ..crypto import decrypt_bytes, encrypt_json
 from ..db import new_session
-from ..errors import ApiError, conflict, invalid, not_found
+from ..errors import ApiError, conflict, invalid, not_found, temporary
 from ..integrations import base, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
 from ..services import documents, erase, ops, schedule, sending, subject
@@ -256,8 +256,8 @@ def execute(id: uuid.UUID, ctx: Owner):
 
 # --- Health, jobs, audit ----------------------------------------------------------------------------------------
 @router.get("/ops/status", response_model=dict[str, Any], tags=["ops"])
-def status(ctx: Owner):
-    return ops.system_status(ctx.db)
+def status(ctx: Owner, range: Literal["15m", "1h", "24h", "7d"] = "1h"):
+    return {**ops.system_status(ctx.db), "health": health.page(range)}
 
 
 @router.get("/ops/jobs", response_model=Page[JobOut], tags=["ops"])
@@ -588,12 +588,16 @@ def _poll(user_id: uuid.UUID, session_id: uuid.UUID, after: int) -> tuple[list[d
         s, user = db.get(m.UserSession, session_id), db.get(m.User, user_id)
         if s is None or s.revoked_at or s.expires_at <= m.now() or user is None or not user.is_active:
             return None
-        ctx, E = Ctx(db, user, s), m.LiveEvent
-        stmt = select(E).where(E.id > after)
-        if not ctx.is_owner:
-            stmt = stmt.where(or_(E.client_id.in_(ctx.clients), E.matter_id.in_(ctx.matters)))
-        rows = list(db.scalars(stmt.order_by(E.id).limit(200)))
-        return [{"id": e.id, "topic": e.topic, "data": e.data} for e in rows], rows[-1].id if rows else after
+        return _events_after(Ctx(db, user, s), after)
+
+
+def _events_after(ctx: Ctx, after: int) -> tuple[list[dict[str, Any]], int]:
+    E = m.LiveEvent
+    stmt = select(E).where(E.id > after)
+    if not ctx.is_owner:
+        stmt = stmt.where(or_(E.client_id.in_(ctx.clients), E.matter_id.in_(ctx.matters)))
+    rows = list(ctx.db.scalars(stmt.order_by(E.id).limit(200)))
+    return [{"id": e.id, "topic": e.topic, "data": e.data} for e in rows], rows[-1].id if rows else after
 
 
 @router.get("/events", tags=["events"], response_class=StreamingResponse)
@@ -612,7 +616,14 @@ async def events(request: Request, db: Db, last_event_id: Annotated[str | None, 
         yield f"retry: 3000\nid: {position}\nevent: ready\ndata: {{}}\n\n"
         idle = 0
         while not await request.is_disconnected():
-            found = await run_in_threadpool(_poll, user_id, session_id, position)
+            try:
+                found = await run_in_threadpool(_poll, user_id, session_id, position)
+            except Exception as exc:
+                if not temporary(exc):
+                    raise
+                yield ": waiting for the database\n\n"  # Kept open, so that every browser does not reconnect at once.
+                await asyncio.sleep(5)
+                continue
             if found is None:
                 yield "event: ended\ndata: {}\n\n"
                 return
@@ -632,8 +643,8 @@ async def events(request: Request, db: Db, last_event_id: Annotated[str | None, 
 @router.get("/events/poll", response_model=dict[str, Any], tags=["events"])
 def poll(ctx: Context, cursor: int | None = None):
     """Fallback for clients that cannot hold a stream open."""
-    assert ctx.session is not None
     if cursor is None:
         return {"events": [], "cursor": ctx.db.scalar(select(func.max(m.LiveEvent.id))) or 0}
-    found = _poll(ctx.user.id, ctx.session.id, cursor)
-    return {"events": found[0] if found else [], "cursor": found[1] if found else cursor}
+    # The request has just checked this session and person, on the connection that it already holds.
+    found, newest = _events_after(ctx, cursor)
+    return {"events": found, "cursor": newest}

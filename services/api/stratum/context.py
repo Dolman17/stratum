@@ -168,7 +168,8 @@ def load_session(db: Session, request: Request) -> m.UserSession:
     return session
 
 
-Db = Annotated[Session, Depends(get_db)]
+# "function": the connection goes back before the reply is sent, so a slow download or stream does not keep it.
+Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def session_ctx(request: Request, db: Db) -> Ctx:

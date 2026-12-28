@@ -23,6 +23,7 @@ Every module in the specification is built. What remains needs things that the b
 | 9 Security, retention, backups, accessibility, installer | TESTED; Windows installer unsigned; installed, opened and removed on a GitHub Windows machine | c03508a, ebaf78f, 27d2f95 | services/ops.py, infra, apps/desktop | Signing certificate |
 | 11 Daily reminder and backups to a Windows computer (requested 27 December 2026) | TESTED; reminder and sleep on a real computer BLOCKED | branch `claude/desktop-backup` | capture-core/src/{reminder,backup}.rs, src-tauri/src/backup.rs, routers/operations.py, desktop-backups.tsx | The Backups list in docs/DESKTOP.md, on a real Windows computer |
 | 12 Integrations set up in the app, without a terminal (requested 27 December 2026) | TESTED with simulated providers, and with a real Ollama and huggingface.co; Google, Dropbox, Microsoft and AI keys BLOCKED | branch `claude/integrations-in-app` | connections.py, ai/install.py, connections.tsx, settings-ai.tsx, host.rs | Your applications and keys; Connect on a real Windows computer |
+| 13 Stability and reliability (requested 27 December 2026) | TESTED here and in CI; server and a real Windows computer BLOCKED | branch `fix/stability-reliability` | db.py, pool.py, health.py, readiness.py, live.ts, system-health.tsx, tests/reliability | docs/RELIABILITY.md has its own ledger. Upgrade and observe with docs/LIVE_CHECKLIST.md |
 | 10 Regression, guides, synthetic demo | TESTED | bab9370 and the last two commits | tests, docs, services/demo.py | Governance sign-off |
 
 Stages 2 to 9 were committed by subject from one tested tree. The full suite needs the later commits, so an earlier commit does not run alone.
@@ -93,6 +94,7 @@ Kept because automated tests with stand-ins had missed them.
 | A Dropbox file removed under the retention schedule came back when Dropbox listed everything again | Removed files are skipped |
 | Outside AI answers were limited to 1,500 or 2,000 tokens. Newer models think first, and that counts, so an answer could be cut off and still be charged | The limit is 8,000, the caps allow for all of it, and a cut-off answer says so. Found by reading the providers' documentation, not by a live request |
 | Connect did nothing in the Windows app: its window rightly refuses to leave Stratum, and Google refuses sign-in inside an app | The person's own browser opens. It ends on a page that needs no Stratum sign-in |
+| The API stopped answering with a healthy database: overlapping polls each needed two connections, and the health checks needed one too | One connection for each request, one poll at a time, health checks outside the pool. See docs/RELIABILITY.md |
 
 ## Decisions not in the ADRs
 - Checking a document for contradictions is its own endpoint, `/documents/{id}/check`, because the text is a source, not an instruction.
@@ -113,6 +115,9 @@ Kept because automated tests with stand-ins had missed them.
 - Only the general worker may write to the folder of speech models.
 - One setting decides which AI every button uses. It can be an outside provider, so a server without a graphics card is usable. Each request still needs approval of its exact text, other people keep the local model, and Stratum never switches provider by itself.
 - A request longer than the length set for an outside model is refused, because some providers charge more for the whole request past a length.
+
+- Connections, health checks and health records: ADR-0011.
+- Live events refresh only what they can change. An event that Stratum does not recognise, or a finished job of most kinds, still refreshes everything on screen.
 
 ## Known limits
 - A whole client cannot be removed in one step, and one person's details are not cut out of a record that is kept. See ADR-0010.

@@ -36,6 +36,9 @@ def run_local(action: str, path: Path, mime: str) -> bytes:
 
 
 def _run(action: str, path: Path, mime: str) -> bytes:
+    from ..db import outside  # The converter container runs without a database.
+
+    outside()
     url = get_settings().converter_url
     if not url:
         return run_local(action, path, mime)

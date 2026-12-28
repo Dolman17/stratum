@@ -6,9 +6,12 @@ import json
 import logging
 import re
 import sys
+import threading
+import time
 from datetime import UTC, datetime
 
-FIELDS = ("request_id", "method", "path", "route", "status", "ms", "job_id", "job_kind", "queue", "constraint", "provider", "error_type")
+FIELDS = ("request_id", "method", "path", "route", "status", "ms", "job_id", "job_kind", "queue", "constraint", "provider", "error_type",
+          "service", "component", "state", "duration_s", "pool_in_use", "pool_capacity", "wait_ms", "held_ms", "ref")
 PATTERNS = [
     re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"(?i)\b(access_token|refresh_token|client_secret|password|api[_-]?key|code|token)\b(\"?\s*[=:]\s*\"?)[^\s\"&,}]+"),
@@ -39,6 +42,20 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info and record.exc_info[0]:
             out["error_type"] = record.exc_info[0].__name__
         return json.dumps(out, default=str)
+
+
+_last: dict[str, float] = {}
+_guard = threading.Lock()
+
+
+def sometimes(key: str, seconds: float) -> bool:
+    """True at most once in this many seconds for each key, so that a failure does not flood the log. Keys are fixed words, so this stays small."""
+    now = time.monotonic()
+    with _guard:
+        if key in _last and now - _last[key] < seconds:
+            return False
+        _last[key] = now
+        return True
 
 
 def configure(level: str = "INFO") -> None:

@@ -18,6 +18,7 @@ from .. import storage
 from ..config import get_settings
 from ..converter import runner
 from ..converter.core import DOCX, PPTX, XLSX, ConversionError
+from ..db import outside
 from ..errors import ApiError, conflict, invalid
 from ..events import emit
 from ..jobs import Defer, Retry, enqueue, job
@@ -75,6 +76,7 @@ def scan_bytes(reader: BinaryIO) -> str:
     s = get_settings()
     if not s.clamav_host:
         return "unavailable"
+    outside()
     try:
         with socket.create_connection((s.clamav_host, s.clamav_port), timeout=60) as sock:
             sock.sendall(b"zINSTREAM\0")

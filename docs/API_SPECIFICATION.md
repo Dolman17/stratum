@@ -19,3 +19,5 @@ All endpoints under /api/v1; authenticated except health and login; CSRF for coo
 | ops | health, jobs, metrics, audit, backup/restore plan, retention preview |
 | events | SSE authenticated stream, reconnect cursor |
 Specify concrete request/response schemas before implementation; upload multipart with limits and resumable recording chunks. Scope all object reads by authorised client/matter. External send/publish uses exact approved payload and one-use approval; uncertain delivery reconciles before retry.
+
+503 has the code `busy` (no free database connection) or `unavailable` (the database did not answer), and a `Retry-After` in seconds. A read can be sent again after that. Send a change again only with the same idempotency key. `GET /ops/status` takes an optional `range` (`15m`, `1h`, `24h`, `7d`) and returns `health`: pools, services, incidents and history. Times in it are seconds since 1970, UTC.

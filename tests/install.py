@@ -130,6 +130,32 @@ def main() -> None:
         assert found == may, f"{service} can write speech models: {found}"
     passed("an integration set up in the app is stored encrypted; only one worker can add speech models")
 
+    def health() -> dict:
+        return browser.call("GET", "/ops/status")["health"]
+
+    def working() -> bool:
+        states = {x["name"]: x["state"] for x in health()["services"]}
+        return all(states[x] == "ready" for x in ("api_live", "api_ready", "database", "redis", "worker", "worker_gpu", "scheduler", "converter", "storage"))
+
+    until("every process and service reports to System health", working, 120)
+    assert not health()["missing"] and {p["service"] for p in health()["pools"]} == {"api", "worker", "worker-gpu", "scheduler"}
+    box = compose(FOLDER, "ps", "-q", "api").strip()
+    before = run(FOLDER, "docker", "inspect", "-f", "{{.State.StartedAt}}", box)
+    compose(FOLDER, "stop", "db")
+    try:
+        cookie = {"Cookie": "; ".join(f"{k}={v}" for k, v in browser.cookies.items())}
+        assert browser.http.get("/api/v1/clients", headers=cookie).status_code == 503
+        assert browser.http.get("/api/v1/health/live").status_code == 200
+        shown = compose(FOLDER, "exec", "-T", "api", "stratum", "health")
+        assert "api (" in shown and "scheduler" in shown, shown
+    finally:
+        compose(FOLDER, "start", "db")
+    ready(FOLDER)
+    browser.call("GET", "/clients")
+    assert run(FOLDER, "docker", "inspect", "-f", "{{.State.StartedAt}}", box) == before
+    until("everything is back after PostgreSQL returned", working, 150)
+    passed("System health covers every process; PostgreSQL stopped and started, and the API recovered without a restart")
+
     compose(FOLDER, "restart")
     ready(FOLDER)
     again = Browser(FOLDER)

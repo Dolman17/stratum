@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from celery.signals import worker_ready
-from stratum import logs
+from celery.signals import celeryd_init, worker_process_init, worker_ready
+from stratum import health, logs
 from stratum.config import get_settings
-from stratum.db import new_session
+from stratum.db import identify, new_session
 from stratum.jobs import claim, execute, load_handlers
 from stratum.queue import app
 
@@ -28,6 +28,17 @@ def drain(queue: str) -> int:
     if done == 25:
         drain.apply_async((queue,), queue=queue)
     return done
+
+
+@celeryd_init.connect
+def name_worker(sender: str | None = None, **_: object) -> None:
+    identify("worker-gpu" if str(sender).startswith("gpu") else "worker")
+
+
+@worker_process_init.connect
+def report_health(**_: object) -> None:
+    """In each child process, because each has a pool of its own."""
+    health.start()
 
 
 @worker_ready.connect

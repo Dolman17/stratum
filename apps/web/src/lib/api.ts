@@ -15,7 +15,7 @@ export type Data<P extends GetPath> = Reply<Op<P, "get">>;
 export type BodyOf<P extends string, M extends Method> = Body<Op<P, M>>;
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly fields: Record<string, string> = {}, readonly requestId = "") {
+  constructor(readonly status: number, readonly code: string, message: string, readonly fields: Record<string, string> = {}, readonly requestId = "", readonly retryAfter?: number) {
     super(message);
   }
   get offline() {
@@ -69,7 +69,7 @@ export async function raw(method: string, path: string, init: { params?: Params;
   const error = (await reply.json().catch(() => ({}))) as Partial<S["ErrorBody"]>;
   if (reply.status === 401 && !path.startsWith("/auth/")) onSignedOut();
   if (reply.status === 502 || reply.status === 504) throw new ApiError(0, "offline", "The Stratum server is not responding");
-  throw new ApiError(reply.status, error.code ?? "error", error.message ?? `The server returned an error (${reply.status})`, error.field_errors, error.request_id);
+  throw new ApiError(reply.status, error.code ?? "error", error.message ?? `The server returned an error (${reply.status})`, error.field_errors, error.request_id, Number(reply.headers.get("retry-after")) || undefined);
 }
 
 async function parsed(reply: Response) {

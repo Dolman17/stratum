@@ -11,6 +11,7 @@ import httpx
 
 from .. import connections
 from ..config import get_settings
+from ..db import outside
 
 
 class OutOfMemory(Exception):
@@ -26,6 +27,7 @@ def _client(timeout: float) -> httpx.Client:
     url, source = connections.ollama_url()
     if source == "app" and not connections.own_network(urlsplit(url).hostname or ""):
         raise httpx.ConnectError("The address of Ollama is no longer on your own network")
+    outside()
     return httpx.Client(base_url=url, timeout=timeout, trust_env=False)
 
 

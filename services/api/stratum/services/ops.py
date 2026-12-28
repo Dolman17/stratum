@@ -22,6 +22,7 @@ from .. import approvals, audit, crypto, storage
 from .. import models as m
 from ..config import get_settings
 from ..context import Ctx
+from ..db import outside
 from ..errors import conflict
 from ..jobs import Permanent, enqueue, heartbeat, job, set_purge_mode
 from . import erase
@@ -250,6 +251,7 @@ def _pg_env() -> tuple[list[str], dict[str, str], str]:
 
 
 def _run(command: list[str], env: dict[str, str]) -> None:
+    outside()
     done = subprocess.run(command, env=env, capture_output=True, check=False, timeout=6 * 3600)  # noqa: S603
     if done.returncode:
         # The first error line names a database object, never a row, a password or a file's contents.

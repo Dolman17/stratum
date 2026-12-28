@@ -26,6 +26,21 @@ class Settings(BaseSettings):
     environment: Literal["production", "development", "test"] = "production"
     database_url: str = "postgresql+psycopg://stratum@localhost:5432/stratum"
     database_password: SecretStr | None = None
+    # For each process. The API, each worker and the scheduler have a pool of their own: see "Database connections" in docs/OPERATIONS.md.
+    database_pool_size: int = Field(8, ge=1, le=100)
+    database_max_overflow: int = Field(8, ge=0, le=100)
+    # Shorter than a health check or a page's patience, so a busy moment ends in a clear answer and not a queue of waiting requests.
+    database_pool_timeout_seconds: float = Field(5, gt=0, le=60)
+    database_connect_timeout_seconds: int = Field(5, ge=2, le=60)
+    # For requests only. Jobs have no such limit.
+    database_statement_timeout_seconds: int = Field(60, ge=0)
+    database_idle_transaction_seconds: int = Field(120, ge=0)
+    database_slow_hold_seconds: float = Field(10, gt=0)
+    # System health: how often each process reports, and when the use of its pool is called elevated or high.
+    api_health_url: str = ""  # Where the scheduler checks the API, for example http://api:8000/api/v1/health
+    monitor_interval_seconds: int = Field(15, ge=5, le=300)
+    pool_elevated_percent: int = Field(60, ge=1, le=100)
+    pool_high_percent: int = Field(85, ge=1, le=100)
     redis_url: str = "redis://localhost:6379/0"
     public_url: str = "https://localhost"
     cors_origins: list[str] = Field(default_factory=lambda: ["tauri://localhost", "http://tauri.localhost"])

@@ -173,12 +173,37 @@ def benchmark(a: argparse.Namespace) -> None:
             sys.exit(1)
 
 
+def show_health(_: argparse.Namespace | None) -> None:
+    """Works while PostgreSQL is down, because it reads Redis alone."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import redis
+
+    from . import health
+
+    when = lambda t: datetime.fromtimestamp(t, ZoneInfo("Europe/London")).strftime("%d %b %H:%M:%S") if t else "never"  # noqa: E731
+    page = health.page()
+    try:
+        health.client().ping()
+    except redis.RedisError:
+        sys.exit("Redis cannot be reached, so there is no record to show. Look at the logs: infra/stratum.sh logs api")
+    for p in page["pools"]:
+        print(f"{p['service']} ({p['process']}): {p['state']}, {p['in_use']} of {p['capacity']} connections in use, most {p['peak']}, gave up waiting {p['timeouts']} times, reported {when(p['at'])}")
+    for name in page["missing"]:
+        print(f"{name}: no report")
+    for c in page["services"]:
+        print(f"{c['name']}: {c['state']}, last answered {when(c['last_ok_at'])}, last failed {when(c['last_failure_at'])}")
+    for x in page["incidents"][:20]:
+        print(f"{when(x['started_at'])} {x['component']}: {x['observed']}. " + (f"Ended after {x['duration_s']} seconds" if x["ended_at"] else "Not over yet") + f". Reference {x['ref']}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="stratum")
     sub = p.add_subparsers(dest="command", required=True)
     for name, call, about in (
         ("migrate", migrate, "Update the database schema and the list of model candidates"), ("seed", seed, "Add missing model candidates"), ("generate-key", generate_key, "Print a new encryption key"),
-        ("backup", backup, "Make an encrypted backup now"), ("verify", verify, "Check every stored file and the audit chain"),
+        ("backup", backup, "Make an encrypted backup now"), ("health", show_health, "Show database connections, services and incidents, without using PostgreSQL"), ("verify", verify, "Check every stored file and the audit chain"),
     ):  # fmt: skip
         sub.add_parser(name, help=about).set_defaults(call=call)
     for name, action in (("create-owner", create_owner), ("reset-owner", reset_owner)):

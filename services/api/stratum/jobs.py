@@ -15,6 +15,7 @@ from sqlalchemy import event, or_, select, text
 from sqlalchemy.orm import Session
 
 from . import models as m
+from .db import bound
 from .events import emit
 
 log = logging.getLogger("stratum.jobs")
@@ -234,7 +235,7 @@ def execute(db: Session, row: m.Job) -> m.Job:
     handler = HANDLERS[row.kind][0]
     job_id = row.id
     try:
-        with _alive(job_id):
+        with _alive(job_id), bound(db):
             result = handler(db, row)
         row.status, row.result, row.error, row.finished_at = "succeeded", result or {}, None, m.now()
         emit(db, "job", {"id": str(row.id), "kind": row.kind, "status": "succeeded"}, row.client_id, row.matter_id)

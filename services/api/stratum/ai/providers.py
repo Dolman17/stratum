@@ -11,6 +11,7 @@ import httpx
 from .. import connections
 from .. import models as m
 from ..config import get_settings
+from ..db import outside
 from .ollama import ModelError
 
 ENDPOINTS = {"anthropic": "https://api.anthropic.com/v1/messages", "openai": "https://api.openai.com/v1/chat/completions"}
@@ -40,6 +41,7 @@ def call(provider: str, model: str, system: str, user: str, max_output: int, cli
         headers = {"Authorization": f"Bearer {key.get_secret_value()}"}
         body = {"model": model, "max_completion_tokens": max_output, "response_format": {"type": "json_object"}, "store": False,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}  # fmt: skip
+    outside()
     started = time.monotonic()
     own = client or httpx.Client(timeout=s.ai_timeout_seconds)
     try:

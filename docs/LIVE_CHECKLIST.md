@@ -10,6 +10,15 @@ Automated tests use recorded or simulated provider answers. Nothing below has be
 - [ ] Restore of a real backup, timed: ______ (target 4 hours)
 - [ ] Off-server backup copy present, and opened with the key from its safe place
 
+### After the stability and reliability release
+Before: a backup made today, `/usr/local/sbin/stratum-storage-check` passes, `docker compose ps` is healthy, and the files in `~/stratum-diagnostics` are left as they are.
+- [ ] `infra/stratum.sh upgrade` finished, and all containers are healthy
+- [ ] Settings, System health: every process reports, every service that you use is working, and no incident stays open
+- [ ] The Windows app is on version 1.3.0. Update every computer: version 1.2.0 still sends overlapping requests, which the server now copes with
+- [ ] After 1 hour, 24 hours and 7 days: no incident "Every database connection was in use", nobody gave up waiting, and "Second one taken by the same request" is 0 for the API
+- [ ] `docker inspect -f '{{.State.Health.Status}} {{.State.Health.FailingStreak}} {{.RestartCount}}' $(docker compose ps -q api)` shows healthy, 0 and 0
+- [ ] Cases, a file preview, an AI request, Connections and a backup work as before
+
 ## Local AI
 - [ ] Every enabled model benchmarked on this server; results in BENCHMARKS.md
 - [ ] With the graphics card: `nvidia-smi` works in `worker-gpu`; transcription uses INT8; no out-of-memory error at the chosen context size
