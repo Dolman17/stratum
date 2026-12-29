@@ -42,7 +42,10 @@ def status() -> dict[str, Any] | None:
 
 
 def compute_type(info: dict[str, Any] | None) -> str:
-    """Pascal (sm_61) has no usable FP16, so only INT8 with FP32 arithmetic is allowed there."""
+    """Pascal (sm_61) has no usable FP16, so only INT8 with FP32 arithmetic is allowed there. GTX 16 cards report FP16 but can
+    get it wrong. Speech models are saved as FP16, so for those cards FP32 must be named."""
+    if info and "GTX 16" in info.get("name", ""):
+        return "int8_float32"
     if info and info["compute_capability"] >= 7.0:
         return "int8_float16"
     return "int8"

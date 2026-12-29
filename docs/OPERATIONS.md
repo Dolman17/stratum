@@ -79,11 +79,13 @@ The server gets models from ollama.com's registry and huggingface.co. Nothing ab
 ### Use the Ollama that you already have
 In Settings, AI and budget, choose **Change address** beside Local model and enter where it runs. On this same server that is `http://host.docker.internal:11434`. Stratum accepts only addresses on your own network or tailnet, because client text goes there without a separate approval. To stop the copy of Ollama that came with Stratum, set `COMPOSE_PROFILES=` (empty) in `.env`. Ollama must listen on Docker's bridge address as well as `127.0.0.1`. Set `OLLAMA_NO_CLOUD=1` for it too. Stratum refuses models that run on ollama.com, but this setting also stops Ollama from contacting that site. Stratum takes turns only with itself: when another program is using the graphics card, Stratum notices and waits.
 
-### The GTX 1080
-1. Keep NVIDIA driver branch 580 or older. Later branches have dropped this card. Hold the package so that an update cannot replace it.
+### The graphics card
+1. For a GTX 10-series card such as the 1080, keep NVIDIA driver branch 580 or older. Later branches have dropped it. Hold the package so that an update cannot replace it.
 2. Install the NVIDIA Container Toolkit.
-3. In `.env`, set `COMPOSE_FILE=compose.yml:compose.gpu.yml`, then run `infra/stratum.sh up`.
-4. Run the benchmarks again.
+3. Run `infra/stratum.sh gpu on`. It checks that Stratum can see the card, and goes back to the processor if not. `infra/stratum.sh gpu off` stops using it.
+4. Run the benchmarks again, and read the test transcript before you rely on the card for a real meeting.
+
+This changes only `STRATUM_GPU` in `.env`. Do not edit `COMPOSE_FILE` for the card: a server that keeps its data on another disk names its own file there. With 4 GB, as on a GTX 1650, use it for speech and search. GTX 16-series cards use INT8 with FP32, because their FP16 can give wrong text.
 
 The image uses CUDA 12. Do not move it to CUDA 13. Without the card everything still works, more slowly.
 

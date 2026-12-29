@@ -101,9 +101,30 @@ rollback() {
   [ -n "$old" ] || fail "no earlier version is recorded"
   docker image inspect "stratum-api:$old" >/dev/null 2>&1 || fail "the images for $old are no longer on this server"
   change STRATUM_VERSION "$old"; change STRATUM_PREVIOUS_VERSION "$now"
+  if [ -n "$(setting STRATUM_GPU)" ] && ! docker image inspect "stratum-transcribe-cuda:$old" >/dev/null 2>&1; then change STRATUM_GPU ""; say "$old was never built for the graphics card, so it runs without it."; fi
   # The old migrate step cannot read a newer schema, so the services start without it.
   dc up -d --no-deps api worker worker-gpu scheduler converter web
   if healthy 60; then say "Running $old again."; else fail "$old does not work with the newer database. Follow 'Restore' in docs/OPERATIONS.md with the backup made before the upgrade"; fi
+}
+
+# Changes only STRATUM_GPU, so a COMPOSE_FILE that adds a storage file of your own stays as it is.
+gpu() {
+  need_env
+  case "${1:-}" in
+    off) change STRATUM_GPU ""; up; say "The graphics card is off. Transcription and local AI use the processor." ;;
+    on)
+      docker info -f '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' || fail "Docker cannot use the card yet. Install the NVIDIA Container Toolkit first. Nothing was changed"
+      change STRATUM_GPU true
+      local card
+      if dc build && dc up -d --remove-orphans && healthy 90 && card="$(dc exec -T worker-gpu nvidia-smi --query-gpu=name,memory.total --format=csv,noheader)"; then
+        say "Stratum is using the graphics card: $card. To stop: infra/stratum.sh gpu off"
+      else
+        say "The card did not work. Starting again without it."
+        change STRATUM_GPU ""; dc up -d --remove-orphans && healthy 90 || fail "Stratum did not become ready. See: infra/stratum.sh logs"
+        fail "Stratum is running without the card, as before"
+      fi ;;
+    *) fail "say 'infra/stratum.sh gpu on' or 'infra/stratum.sh gpu off'" ;;
+  esac
 }
 
 restore() {
@@ -147,6 +168,7 @@ case "${1:-}" in
   restore) restore "${2:-}" ;;
   upgrade) upgrade ;;
   rollback) rollback ;;
+  gpu) gpu "${2:-}" ;;
   stop) need_env; dc stop; say "Stopped. All data is kept." ;;
-  *) say "Use: infra/stratum.sh check | setup | up | owner <email> <name> | models [whisper] [chat] | status | logs [service] | backup | verify | restore <file> | upgrade | rollback | stop"; exit 2 ;;
+  *) say "Use: infra/stratum.sh check | setup | up | owner <email> <name> | models [whisper] [chat] | status | logs [service] | backup | verify | restore <file> | upgrade | rollback | gpu on/off | stop"; exit 2 ;;
 esac

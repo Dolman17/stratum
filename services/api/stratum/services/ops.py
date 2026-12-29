@@ -57,6 +57,7 @@ def put_setting(db: Session, key: str, value: dict[str, Any]) -> None:
 def system_status(db: Session) -> dict[str, Any]:
     import redis
 
+    from .. import health
     from ..ai import gpu, ollama
     from ..ratelimit import client
     from . import ingestion
@@ -69,6 +70,7 @@ def system_status(db: Session) -> dict[str, Any]:
         redis_ok = False
     waiting = db.execute(select(m.Job.queue, func.count(), func.min(m.Job.run_after)).where(m.Job.status == "queued").group_by(m.Job.queue)).all()
     lease = db.get(m.GpuLease, gpu.NAME)
+    gpu_enabled, card = health.card()
     disk = shutil.disk_usage(s.data_dir if s.data_dir.exists() else "/")
     used = db.scalar(select(func.coalesce(func.sum(m.SourceVersion.size), 0))) or 0
     recent = db.scalar(select(func.coalesce(func.sum(m.SourceVersion.size), 0)).where(m.SourceVersion.created_at > at - timedelta(days=30))) or 0
@@ -83,7 +85,7 @@ def system_status(db: Session) -> dict[str, Any]:
     return {
         "database": True, "redis": redis_ok, "ollama": ollama.available(), "scanner": scanner, "scan_policy": s.malware_scan,
         "models": [{"name": x["name"], "size": x.get("size")} for x in ollama.installed()], "loaded_models": [x["name"] for x in ollama.loaded()],
-        "gpu": gpu.status(), "gpu_enabled": s.gpu_enabled, "lease": {"workload": lease.workload, "model": lease.model, "held": bool(lease.holder), "expires_at": lease.expires_at} if lease else None,
+        "gpu": card, "gpu_enabled": gpu_enabled, "lease": {"workload": lease.workload, "model": lease.model, "held": bool(lease.holder), "expires_at": lease.expires_at} if lease else None,
         "queues": [{"queue": q, "waiting": n, "oldest_seconds": max(0, int((at - oldest).total_seconds()))} for q, n, oldest in waiting],
         "failed_jobs": db.scalar(select(func.count()).select_from(m.Job).where(m.Job.status == "dead")) or 0,
         "disk": {"free": disk.free, "total": disk.total, "evidence_bytes": int(used), "reserve": s.min_free_disk_bytes, "blocked": disk.free < s.min_free_disk_bytes,

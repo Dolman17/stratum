@@ -11,7 +11,7 @@ Automated tests use recorded or simulated provider answers. Nothing below has be
 - [ ] Off-server backup copy present, and opened with the key from its safe place
 
 ### After the stability and reliability release
-Before: a backup made today, `/usr/local/sbin/stratum-storage-check` passes, `docker compose ps` is healthy, and the files in `~/stratum-diagnostics` are left as they are.
+Before: a backup made today, `sudo /usr/local/sbin/stratum-storage-check` passes, `docker compose ps` is healthy, and the files in `~/stratum-diagnostics` are left as they are.
 - [ ] `infra/stratum.sh upgrade` finished, and all containers are healthy
 - [ ] Settings, System health: every process reports, every service that you use is working, and no incident stays open
 - [ ] The Windows app is on version 1.3.0. Update every computer: version 1.2.0 still sends overlapping requests, which the server now copes with
