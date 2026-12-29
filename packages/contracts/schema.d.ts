@@ -1081,6 +1081,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendars
+         * @description The calendars of every connected account, as last listed by its provider.
+         */
+        get: operations["calendars_api_v1_calendars_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/captures": {
         parameters: {
             query?: never;
@@ -6742,6 +6762,50 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** CalendarOut */
+        CalendarOut: {
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "owner" | "writer" | "reader" | "free_busy";
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Archived At */
+            archived_at?: string | null;
+            /** Colour */
+            colour?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** External Id */
+            external_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Primary */
+            is_primary: boolean;
+            /** Missing Since */
+            missing_since?: string | null;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
         /** CaptureCreate */
         CaptureCreate: {
             /** Client Id */
@@ -9313,6 +9377,8 @@ export interface components {
         };
         /** IntegrationAccountOut */
         IntegrationAccountOut: {
+            /** Application */
+            application?: string | null;
             /** Archived At */
             archived_at?: string | null;
             /** Capabilities */
@@ -12056,8 +12122,13 @@ export interface components {
              */
             client_secret?: string | null;
             /**
+             * Secret Expires On
+             * @description The last day of the client secret, for a reminder. Leave out to keep the saved one
+             */
+            secret_expires_on?: string | null;
+            /**
              * Tenant
-             * @description Microsoft only
+             * @description Microsoft Teams only
              */
             tenant?: string | null;
         };
@@ -13312,6 +13383,8 @@ export interface components {
             scope_sets: {
                 [key: string]: string[];
             };
+            /** Secret Expires On */
+            secret_expires_on?: string | null;
             /** Source */
             source: ("app" | "server") | null;
             /** Tenant */
@@ -19713,6 +19786,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeetingDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    calendars_api_v1_calendars_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"][];
                 };
             };
             /** @description Unauthorized */

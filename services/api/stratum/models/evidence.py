@@ -43,6 +43,7 @@ class IntegrationAccount(Editable):
     __table_args__ = (UniqueConstraint("provider", "external_account"),)
     provider: Mapped[str] = choice("integration_provider", *PROVIDERS)
     external_account: Mapped[str] = mapped_column(String(320))
+    application: Mapped[str | None] = mapped_column(String(40))  # Empty: the provider's usual application.
     token: Mapped[bytes | None] = mapped_column(LargeBinary)
     token_expires_at: Mapped[datetime | None]
     scopes: Mapped[list[str]] = mapped_column(default=list)
@@ -51,6 +52,21 @@ class IntegrationAccount(Editable):
     last_success_at: Mapped[datetime | None]
     last_error: Mapped[str | None] = mapped_column(String(500))
     config: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class Calendar(Editable):
+    """A calendar at a provider, as last listed. Its events may belong to several clients, so only the owner sees this list."""
+
+    __tablename__ = "calendars"
+    __table_args__ = (UniqueConstraint("account_id", "external_id"),)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("integration_accounts.id"))
+    external_id: Mapped[str] = mapped_column(String(1000))
+    name: Mapped[str] = mapped_column(String(500))
+    colour: Mapped[str | None] = mapped_column(String(20))
+    timezone: Mapped[str | None] = mapped_column(String(60))
+    access: Mapped[str] = choice("calendar_access", "owner", "writer", "reader", "free_busy")
+    is_primary: Mapped[bool] = mapped_column(default=False)
+    missing_since: Mapped[datetime | None]
 
 
 class OAuthState(Row):

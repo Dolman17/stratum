@@ -40,6 +40,14 @@ Before: a backup made today, `sudo /usr/local/sbin/stratum-storage-check` passes
 - [ ] Transcript from a meeting that you organised, with administrator consent
 - [ ] A client-hosted meeting: the refusal is explained and manual import works
 
+## Calendar accounts
+Stratum only reads at this stage. Nothing is written to any calendar.
+- [ ] A personal Microsoft account connects through its own application, and Microsoft Teams stays connected
+- [ ] A Google account connects with Calendar only, and Stratum never asks for its email
+- [ ] An account that already reads email still reads and sends email after Calendar only is connected for it
+- [ ] The calendars listed for each account match the provider's own list, including shared ones
+- [ ] The next day, both accounts are still connected
+
 ## Outside AI
 - [ ] Anthropic, and OpenAI: approved text only; actual cost recorded; the monthly limit stops a request
 - [ ] The provider's data-use and retention terms read and recorded in Settings, Governance

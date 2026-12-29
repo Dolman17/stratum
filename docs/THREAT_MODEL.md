@@ -19,6 +19,7 @@
 | Integration secrets read from the database, a page or the audit log | Encrypted with the master key; never returned; owner only | `test_connections.py`, `tests/install.py` |
 | Ollama address changed so that client text leaves | Only private and tailnet addresses, checked when saved and at each use; no redirects | `test_connections.py` |
 | Model download replaced or altered | Fixed hosts, HTTPS, SHA-256 checked before use; models that run on ollama.com refused | `test_connections.py` |
+| Personal calendar access reaching client work accounts, or the reverse | Separate application, secret and token for each; an address in use by one connection cannot be taken by another; owner only; read-only permission | `test_calendar_accounts.py` |
 | Windows app made to open a harmful address | Opens only the three providers' sign-in pages | `capture-core/src/host.rs` |
 | Secrets in logs | Redacting formatter; content is never logged | `test_security.py` |
 

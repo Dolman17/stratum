@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models as m
+from ..connections import PERSONAL_CALENDAR
 from ..converter.core import html_text
 from ..errors import ApiError
 from ..events import emit
@@ -23,12 +24,15 @@ from .base import Api, AuthExpired, CursorExpired, Forbidden, NotFound, OAuth, P
 FIRST_DAYS, RESYNC_DAYS, LIMIT = 60, 30, 1000
 
 
-def oauth_for(provider: str) -> OAuth:
-    return {"google": google.OAUTH, "dropbox": dropbox.OAUTH, "microsoft": microsoft.oauth()}[provider]
+def oauth_for(connection: str) -> OAuth:
+    """By the name of the connection, which for most is the provider."""
+    if connection == PERSONAL_CALENDAR:
+        return microsoft.calendar_oauth()
+    return {"google": google.OAUTH, "dropbox": dropbox.OAUTH, "microsoft": microsoft.oauth()}[connection]
 
 
 def api_for(db: Session, account: m.IntegrationAccount) -> Api:
-    return Api(db, oauth_for(account.provider), account)
+    return Api(db, oauth_for(account.application or account.provider), account)
 
 
 def cursor_row(db: Session, account: m.IntegrationAccount, stream: str) -> m.SyncCursor:
@@ -223,6 +227,33 @@ def sync_calendar(db: Session, row: m.Job) -> dict[str, Any]:
     return run_stream(db, row, account, "calendar", work)
 
 
+@job("sync.calendar_lists", "ingestion")
+def sync_calendar_lists(db: Session, row: m.Job) -> dict[str, Any]:
+    account = _account(db, row)
+    if account is None:
+        return {"skipped": "not connected"}
+
+    def work() -> dict[str, Any]:
+        require(account, "calendar_list", "list calendars")
+        found = {"google": google, "microsoft": microsoft}[account.provider].calendars(api_for(db, account))  # type: ignore[attr-defined]
+        known = {c.external_id: c for c in db.scalars(select(m.Calendar).where(m.Calendar.account_id == account.id))}
+        for item in found:
+            calendar = known.pop(item["external_id"], None)
+            if calendar is None:
+                db.add(m.Calendar(account_id=account.id, **item))
+                continue
+            for key, value in item.items():
+                setattr(calendar, key, value)
+            calendar.missing_since = None
+        # Only reached with the complete list. The record stays, because events and later choices refer to it.
+        for calendar in known.values():
+            calendar.missing_since = calendar.missing_since or m.now()
+        emit(db, "calendar", {"calendars": len(found)})
+        return {"calendars": len(found), "missing": len(known)}
+
+    return run_stream(db, row, account, "calendars", work)
+
+
 # --- Dropbox ----------------------------------------------------------------------------------------------------
 def inside(path: str, root: str) -> bool:
     return path.lower().startswith(root.lower().rstrip("/") + "/")
@@ -351,8 +382,9 @@ def sync_teams(db: Session, row: m.Job) -> dict[str, Any]:
     return run_stream(db, row, account, "teams", work)
 
 
-STREAMS = {"google": ["sync.gmail", "sync.calendar"], "dropbox": ["sync.dropbox"], "microsoft": ["sync.teams"]}
-CAPABILITY = {"sync.gmail": "mail_read", "sync.calendar": "calendar_read", "sync.dropbox": "files_read", "sync.teams": "transcripts_read"}
+CONNECTIONS = ("google", "dropbox", "microsoft", PERSONAL_CALENDAR)  # In the order that Settings shows them.
+STREAMS = {"google": ["sync.gmail", "sync.calendar", "sync.calendar_lists"], "dropbox": ["sync.dropbox"], "microsoft": ["sync.teams", "sync.calendar_lists"]}
+CAPABILITY = {"sync.gmail": "mail_read", "sync.calendar": "calendar_read", "sync.calendar_lists": "calendar_list", "sync.dropbox": "files_read", "sync.teams": "transcripts_read"}
 
 
 def start(db: Session, account: m.IntegrationAccount, only: str | None = None, priority: str = "routine") -> list[m.Job]:

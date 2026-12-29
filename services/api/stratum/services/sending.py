@@ -26,10 +26,12 @@ ACTION = "email.send"
 
 def google_account(db: Session, draft: m.OutboundDraft) -> m.IntegrationAccount:
     thread = db.get(m.Email, draft.email_id) if draft.email_id else None
-    stmt = select(m.IntegrationAccount).where(m.IntegrationAccount.provider == "google", m.IntegrationAccount.status == "connected")
+    stmt = select(m.IntegrationAccount).where(m.IntegrationAccount.provider == "google", m.IntegrationAccount.status.in_(("connected", "error")), m.IntegrationAccount.archived_at.is_(None))
     if thread and thread.account_id:
         stmt = stmt.where(m.IntegrationAccount.id == thread.account_id)
-    account = db.scalar(stmt.order_by(m.IntegrationAccount.created_at).limit(1))
+    # "error" describes the last synchronisation, perhaps of the calendar. An account that may not send mail is only a last resort.
+    can_send = m.IntegrationAccount.capabilities["mail_send"].astext == "true"
+    account = db.scalar(stmt.order_by(can_send.desc().nulls_last(), m.IntegrationAccount.created_at).limit(1))
     if account is None:
         raise conflict("not_connected", "Connect Google Workspace before sending")
     require(account, "mail_send", "send mail")

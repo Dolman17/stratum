@@ -33,6 +33,7 @@ class Schedule:
 DEFAULTS = (
     Schedule("gmail", "sync.all", "Synchronise email", every=5, payload=(("kind", "sync.gmail"),)),
     Schedule("calendar", "sync.all", "Synchronise calendar", every=15, payload=(("kind", "sync.calendar"),)),
+    Schedule("calendar_lists", "sync.all", "Refresh the list of calendars", every=360, payload=(("kind", "sync.calendar_lists"),)),
     Schedule("teams", "sync.all", "Check for Teams transcripts", every=15, payload=(("kind", "sync.teams"),)),
     Schedule("dropbox", "sync.all", "Synchronise Dropbox folders", every=60, payload=(("kind", "sync.dropbox"),)),
     Schedule("reminders", "notify.reminders", "Send reminders", every=5),

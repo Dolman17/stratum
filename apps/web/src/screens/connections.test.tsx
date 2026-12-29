@@ -12,12 +12,13 @@ import { Connections } from "./connections";
 const google = { provider: "google", label: "Google", configured: true, source: "app", client_id: "app-1", tenant: null, saved_at: "2026-01-15T09:00:00Z", redirect_uri: "https://stratum.example.ts.net/api/v1/integrations/callback", scope_sets: { read: ["r"] }, accounts: [] as unknown[] };
 const sent: { method: string; url: string; body: unknown }[] = [];
 let rows: unknown[];
+let calendars: unknown[];
 beforeEach(() => {
-  sent.length = 0; app.opened = []; app.available = true; rows = [google];
+  sent.length = 0; app.opened = []; app.available = true; rows = [google]; calendars = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input); const method = init?.method ?? "GET";
     if (method !== "GET") sent.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
-    const body = url.endsWith("/connect") ? { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" } : url.endsWith("/crm") ? { detail: "No CRM is connected." } : rows;
+    const body = url.endsWith("/connect") ? { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" } : url.endsWith("/crm") ? { detail: "No CRM is connected." } : url.endsWith("/calendars") ? calendars : rows;
     return method === "PUT" ? new Response(null, { status: 204 }) : new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   });
 });
@@ -59,4 +60,37 @@ test("warns when the server's own address is not the one in use, because the pro
   rows = [{ ...google, redirect_uri: "https://old.example.ts.net/api/v1/integrations/callback" }];
   show();
   expect(await screen.findByText(/returns to https:\/\/old.example.ts.net/)).toBeVisible();
+});
+
+const personal = { ...google, provider: "microsoft_calendar", label: "Microsoft calendar (personal)", tenant: "consumers", secret_expires_on: "2027-06-30", scope_sets: { calendar: ["Calendars.Read"] } };
+const home = { id: "h", version: 1, external_account: "rowan@home.example", status: "connected", capabilities: { calendar_read: true, calendar_list: true }, config: {}, last_success_at: null, last_error: null };
+
+test("the personal Microsoft calendar has its own steps, no tenant to choose, and a last day for the secret", async () => {
+  rows = [personal];
+  show();
+  expect(await screen.findByRole("button", { name: "Connect: calendar only" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Change Microsoft calendar (personal) setup" }));
+  const box = within(screen.getByRole("dialog"));
+  expect(box.getByText(/changes nothing there/)).toBeVisible();
+  expect(box.queryByLabelText(/Tenant/)).toBeNull();
+  expect(box.getByLabelText(/Last day of the secret/)).toHaveValue("2027-06-30");
+  await userEvent.clear(box.getByLabelText(/Last day of the secret/));
+  await userEvent.click(box.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent[0]?.body).toEqual({ client_id: "app-1", secret_expires_on: null }));
+});
+
+test("a calendar-only account lists its calendars and offers nothing about email", async () => {
+  rows = [{ ...google, accounts: [home] }];
+  calendars = [
+    { id: "1", account_id: "h", name: "Rowan", access: "owner", is_primary: true, missing_since: null },
+    { id: "2", account_id: "h", name: "Club", access: "reader", is_primary: false, missing_since: "2026-01-15T09:00:00Z" },
+    { id: "3", account_id: "other", name: "Someone else", access: "owner", is_primary: true, missing_since: null },
+  ];
+  show();
+  expect(await screen.findByText("Rowan (main calendar)")).toBeVisible();
+  expect(screen.getByText("Yours")).toBeVisible();
+  expect(screen.getByText(/No longer listed since/)).toBeVisible();
+  expect(screen.queryByText("Someone else")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Choose labels" })).toBeNull();
+  expect(screen.queryByText("Email labels")).toBeNull();
 });

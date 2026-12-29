@@ -123,13 +123,13 @@ export function listen({ probe, onState, onEvents, onRecovered }: Report & { pro
 const PARTS: Record<string, string> = {
   notification: "notifications my-day",
   live: "meetings",
-  sync: "integrations ops",
-  calendar: "calendar-events my-day meetings",
+  sync: "integrations ops calendars",
+  calendar: "calendar-events calendars my-day meetings",
   intake: "intake my-day sources source-versions",
 };
 const WORK = "ops ai integrations";
 const PARTS_OF_WORK: [string, string][] = [
-  ["sync.", "integrations ops sources documents folder-roots intake calendar-events meetings my-day"],
+  ["sync.", "integrations ops sources documents folder-roots intake calendar-events calendars meetings my-day"],
   ["notify.", "ops notifications my-day"],
   ["ops.", "ops"],
 ];

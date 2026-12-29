@@ -29,9 +29,30 @@ test("an integration is set up, connected and removed without touching the serve
   expect(new URL(asked).searchParams.get("client_id")).toBe("synthetic-app-key");
 
   await page.goto("/settings/integrations");
-  await page.getByRole("button", { name: "Remove setup" }).click();
+  await dropbox.getByRole("button", { name: "Remove setup" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove setup" }).click();
   await expect(page.getByRole("button", { name: "Set up Dropbox" })).toBeVisible();
+});
+
+test("a personal Microsoft calendar is set up beside Teams, and asks only to read calendars", async ({ page }) => {
+  await page.goto("/settings/integrations");
+  await page.getByRole("button", { name: "Set up Microsoft calendar (personal)" }).click();
+  const box = page.getByRole("dialog");
+  await expect(box.getByText(/changes nothing there/)).toBeVisible();
+  await box.getByLabel("Application (client) ID").fill("synthetic-personal-app");
+  await box.getByLabel("Client secret value").fill(SECRET);
+  await box.getByLabel(/Last day of the secret/).fill("2099-01-31");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await box.getByRole("button", { name: "Save" }).click();
+  await expect(box).toBeHidden();
+
+  let asked = "";
+  await page.route("https://login.microsoftonline.com/**", (r) => { asked = r.request().url(); return r.fulfill({ body: "sign-in page" }); });
+  await page.getByRole("heading", { name: "Microsoft calendar (personal)" }).locator("xpath=ancestor::section").getByRole("button", { name: "Connect: calendar only" }).click();
+  await expect(page.getByText("sign-in page")).toBeVisible();
+  expect(new URL(asked).pathname).toBe("/consumers/oauth2/v2.0/authorize");
+  expect(new URL(asked).searchParams.get("scope")).toBe("offline_access User.Read Calendars.Read");
+  await page.request.get("/api/v1/integrations").then(async (r) => expect((await r.json()).find((p: { provider: string }) => p.provider === "microsoft").configured).toBe(false));
 });
 
 test("a sign-in that came from the Windows app ends on a plain page, even in a browser that is not signed in", async ({ browser }) => {

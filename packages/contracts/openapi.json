@@ -3943,6 +3943,115 @@
     "title": "CalendarEventOut",
     "type": "object"
    },
+   "CalendarOut": {
+    "properties": {
+     "access": {
+      "enum": [
+       "owner",
+       "writer",
+       "reader",
+       "free_busy"
+      ],
+      "title": "Access",
+      "type": "string"
+     },
+     "account_id": {
+      "format": "uuid",
+      "title": "Account Id",
+      "type": "string"
+     },
+     "archived_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archived At"
+     },
+     "colour": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Colour"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "external_id": {
+      "title": "External Id",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "is_primary": {
+      "title": "Is Primary",
+      "type": "boolean"
+     },
+     "missing_since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Missing Since"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timezone"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "account_id",
+     "external_id",
+     "name",
+     "access",
+     "is_primary",
+     "updated_at",
+     "version",
+     "id",
+     "created_at"
+    ],
+    "title": "CalendarOut",
+    "type": "object"
+   },
    "CaptureCreate": {
     "additionalProperties": false,
     "properties": {
@@ -11439,6 +11548,17 @@
    },
    "IntegrationAccountOut": {
     "properties": {
+     "application": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Application"
+     },
      "archived_at": {
       "anyOf": [
        {
@@ -20058,6 +20178,19 @@
       "description": "Leave out to keep the saved one",
       "title": "Client Secret"
      },
+     "secret_expires_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The last day of the client secret, for a reminder. Leave out to keep the saved one",
+      "title": "Secret Expires On"
+     },
      "tenant": {
       "anyOf": [
        {
@@ -20068,7 +20201,7 @@
         "type": "null"
        }
       ],
-      "description": "Microsoft only",
+      "description": "Microsoft Teams only",
       "title": "Tenant"
      }
     },
@@ -23653,6 +23786,18 @@
       },
       "title": "Scope Sets",
       "type": "object"
+     },
+     "secret_expires_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Secret Expires On"
      },
      "source": {
       "anyOf": [
@@ -32018,6 +32163,102 @@
     "summary": "From Event",
     "tags": [
      "meetings"
+    ]
+   }
+  },
+  "/api/v1/calendars": {
+   "get": {
+    "description": "The calendars of every connected account, as last listed by its provider.",
+    "operationId": "calendars_api_v1_calendars_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CalendarOut"
+         },
+         "title": "Response Calendars Api V1 Calendars Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Calendars",
+    "tags": [
+     "integrations"
     ]
    }
   },

@@ -184,7 +184,10 @@ def tomorrow(db: Session, row: m.Job) -> dict[str, Any]:
 
 @job("notify.reminders", "interactive")
 def reminders(db: Session, row: m.Job) -> dict[str, Any]:
-    """Due reminders, reminders for deadlines within 24 hours, and follow-ups. Each is sent once."""
+    """Due reminders, reminders for deadlines within 24 hours, follow-ups, and client secrets that end soon. Each is sent once."""
+    from ..connections import secrets_ending
+    from ..integrations import sync
+
     at, count = m.now(), 0
     owners = [u.id for u in _people(db) if u.role == "owner"]
     for t in db.scalars(select(m.Task).where(m.Task.reminder_at <= at, m.Task.state.in_(("open", "waiting")), m.Task.archived_at.is_(None))):
@@ -199,6 +202,12 @@ def reminders(db: Session, row: m.Job) -> dict[str, Any]:
     for a in db.scalars(select(m.Advice).where(m.Advice.follow_up_at <= at, m.Advice.status.in_(("delivered", "follow_up")), m.Advice.archived_at.is_(None))):
         for uid in owners:
             count += notify(db, uid, "advice", f"Follow up advice: {a.question[:120]}", f"/matters/{a.matter_id}?tab=advice", f"advice:{a.id}:{_iso(a.follow_up_at)}", a.client_id)
+    for name, ends in secrets_ending(db):
+        left = (ends - today()).days
+        phase = "ended" if left < 0 else "week" if left <= 7 else "month"
+        for uid in owners if left <= 30 else []:
+            text = f"The client secret for {sync.oauth_for(name).label} {'has ended' if left < 0 else f'ends on {ends.day} {ends:%B %Y}'}. Make a new one and save it"
+            count += notify(db, uid, "connection", text, "/settings/integrations", f"secret:{uid}:{name}:{ends}:{phase}")
     if count:
         emit(db, "notification", {"count": count})
     return {"sent": count}

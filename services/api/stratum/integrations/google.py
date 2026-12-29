@@ -12,18 +12,23 @@ from .base import Api, CursorExpired, NotFound, OAuth
 READ = "https://www.googleapis.com/auth/gmail.readonly"
 SEND = "https://www.googleapis.com/auth/gmail.send"
 CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly"
+CALENDAR_LISTS = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+LISTS = "https://www.googleapis.com/calendar/v3/users/me/calendarList"
 EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 
 OAUTH = OAuth(
     "google", "Google Workspace", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
-    {"read": [READ, CALENDAR], "send": [SEND]},
+    {"read": [READ, CALENDAR], "send": [SEND], "calendar": [CALENDAR, CALENDAR_LISTS]},
     {"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"},
-    {"mail_read": READ, "mail_send": SEND, "calendar_read": CALENDAR},
+    {"mail_read": READ, "mail_send": SEND, "calendar_read": CALENDAR, "calendar_list": CALENDAR_LISTS},
 )  # fmt: skip
 
 
 def identity(api: Api) -> str:
+    can = api.account.capabilities or {}
+    if can.get("calendar_list") and not can.get("mail_read"):  # Without Gmail permission. The primary calendar's ID is the account's address.
+        return api.get(f"{LISTS}/primary")["id"].lower()
     return api.get(f"{GMAIL}/profile")["emailAddress"].lower()
 
 
@@ -81,6 +86,24 @@ def send(api: Api, raw: bytes, thread_id: str | None) -> dict[str, Any]:
 def find_sent(api: Api, rfc_id: str) -> str | None:
     found = api.get(f"{GMAIL}/messages", q=f"rfc822msgid:{rfc_id.strip('<>')} in:sent").get("messages", [])
     return found[0]["id"] if found else None
+
+
+ACCESS = {"owner": "owner", "writer": "writer", "reader": "reader"}
+
+
+def calendars(api: Api) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    page = None
+    while True:
+        data = api.get(LISTS, maxResults=250, pageToken=page)
+        out += [
+            {"external_id": c["id"], "name": (c.get("summaryOverride") or c.get("summary") or c["id"])[:500], "colour": c.get("backgroundColor"), "timezone": c.get("timeZone"),
+             "access": ACCESS.get(c.get("accessRole", ""), "free_busy"), "is_primary": bool(c.get("primary"))}
+            for c in data.get("items", [])
+        ]  # fmt: skip
+        page = data.get("nextPageToken")
+        if not page:
+            return out
 
 
 def _when(value: dict[str, Any], fallback: str) -> tuple[datetime, bool]:

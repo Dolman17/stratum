@@ -22,7 +22,7 @@ const STEPS: Record<string, (back: ReactNode) => ReactNode[]> = {
   google: (back) => [
     <>In <Outside href="https://console.cloud.google.com/projectcreate">Google Cloud</Outside>, make a project.</>,
     <>Turn on the <Outside href="https://console.cloud.google.com/apis/library/gmail.googleapis.com">Gmail API</Outside> and the <Outside href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com">Google Calendar API</Outside> for it.</>,
-    <>On the consent screen, add your own email address as a test user. While the app is in testing, Google asks you to connect again every seven days.</>,
+    <>On the consent screen, add your own email address as a test user. While the app is in testing, Google asks you to connect again every seven days. To avoid that, publish the app: Google then warns once that it has not checked the app, which is expected for one that only you use.</>,
     <>In <Outside href="https://console.cloud.google.com/apis/credentials">Credentials</Outside>, make an OAuth client ID of the type Web application. Add this authorised redirect address: {back}</>,
   ],
   dropbox: (back) => [
@@ -36,8 +36,15 @@ const STEPS: Record<string, (back: ReactNode) => ReactNode[]> = {
     <>In API permissions, add these delegated Microsoft Graph permissions: offline_access, User.Read, OnlineMeetings.Read and OnlineMeetingTranscript.Read.All. An administrator must approve the last one.</>,
     <>In Certificates and secrets, make a client secret and copy its value, not its ID. Note when it expires.</>,
   ],
+  microsoft_calendar: (back) => [
+    <>This is for a personal Microsoft account, such as Outlook.com or Microsoft 365 Family. It is separate from Microsoft Teams and changes nothing there.</>,
+    <>In <Outside href="https://entra.microsoft.com">Microsoft Entra</Outside>, open App registrations and register an application. Microsoft may first ask you to make a free directory. For supported account types, choose one that includes personal Microsoft accounts.</>,
+    <>Choose Web, and add this redirect address: {back}</>,
+    <>In API permissions, add these delegated Microsoft Graph permissions: offline_access, User.Read and Calendars.Read. No administrator is needed.</>,
+    <>In Certificates and secrets, make a client secret and copy its value, not its ID. Enter its last day here too, and Stratum reminds you before it ends.</>,
+  ],
 };
-const NAMES: Record<string, [string, string]> = { google: ["Client ID", "Client secret"], dropbox: ["App key", "App secret"], microsoft: ["Application (client) ID", "Client secret value"] };
+const NAMES: Record<string, [string, string]> = { google: ["Client ID", "Client secret"], dropbox: ["App key", "App secret"], microsoft: ["Application (client) ID", "Client secret value"], microsoft_calendar: ["Application (client) ID", "Client secret value"] };
 
 function SetUp({ p }: { p: Provider }) {
   const [id, secret] = NAMES[p.provider] ?? ["Client ID", "Client secret"];
@@ -48,18 +55,19 @@ function SetUp({ p }: { p: Provider }) {
     { name: "client_id", label: id, required: true },
     { name: "client_secret", label: secret, type: "password", required: !kept, autoComplete: "new-password", hint: kept ? `Saved ${dateTime(p.saved_at)}. Leave empty to keep it.` : "Stored encrypted. Stratum never shows it again." },
     ...(p.provider === "microsoft" ? [{ name: "tenant", label: "Tenant", hint: "Your tenant ID or domain. Leave as organizations if you are not sure." }] : []),
+    ...(p.provider.startsWith("microsoft") ? [{ name: "secret_expires_on", label: "Last day of the secret", type: "date" as const, hint: "Optional. Stratum reminds you 30 days and 7 days before." }] : []),
   ];
   return (
     <>
-      <FormBtn wide kind={p.configured ? undefined : "primary"} text={p.configured ? `Change ${p.label} setup` : `Set up ${p.label}`} title={`Set up ${p.label}`} action="Save" done={`${p.label} is set up. Now connect your account`} fields={fields} initial={{ client_id: p.client_id, tenant: p.tenant }}
+      <FormBtn wide kind={p.configured ? undefined : "primary"} text={p.configured ? `Change ${p.label} setup` : `Set up ${p.label}`} title={`Set up ${p.label}`} action="Save" done={`${p.label} is set up. Now connect your account`} fields={fields} initial={{ client_id: p.client_id, tenant: p.tenant, secret_expires_on: p.secret_expires_on }}
         intro={<ol className="list-decimal space-y-2 pl-5">{STEPS[p.provider]?.(<Copied text={p.redirect_uri} />).map((step, n) => <li key={n}>{step}</li>)}<li>Paste the details here.</li></ol>}
-        save={(v) => put("/integrations/{provider}/setup", { provider: p.provider }, { client_id: v.client_id, client_secret: v.client_secret ?? undefined, tenant: v.tenant ?? undefined })} />
+        save={(v) => put("/integrations/{provider}/setup", { provider: p.provider }, { client_id: v.client_id, client_secret: v.client_secret ?? undefined, tenant: v.tenant ?? undefined, ...(p.provider.startsWith("microsoft") && { secret_expires_on: v.secret_expires_on || null }) })} />
       {back !== here && <div className="basis-full"><Note bad>{p.label} returns to {back}, but you are using {here}. The server has the wrong address in its settings, so connecting will not finish until that is corrected during installation.</Note></div>}
     </>
   );
 }
 
-const SETS: Record<string, string> = { read: "Read only", send: "Read, and send approved email", write: "Read, and save approved files", transcripts: "Meeting transcripts" };
+const SETS: Record<string, string> = { read: "Read only", send: "Read, and send approved email", write: "Read, and save approved files", transcripts: "Meeting transcripts", calendar: "Calendar only" };
 export function Connections() {
   const [params, setParams] = useSearchParams();
   const [runs, setRuns] = useState<string | null>(null);
@@ -68,6 +76,7 @@ export function Connections() {
   const q = useGet("/integrations", undefined, { poll: waiting ? 2000 : false });
   const mark = (p: Provider) => p.accounts.map((a) => `${a.id} ${a.status} ${a.version}`).join();
   const current = q.data?.find((p) => p.provider === waiting?.provider);
+  const calendars = useGet("/calendars").data;
   const finished = !!waiting && !!current && mark(current) !== waiting.before && current.accounts.some((a) => a.status === "connected");
   useEffect(() => {
     if (!waiting) return;
@@ -83,7 +92,7 @@ export function Connections() {
   };
   return (
     <>
-      {params.get("connected") && <div className="mb-4"><Note>{label(params.get("connected")!)} is connected. The first synchronisation has started. <button className="text-accent hover:underline" onClick={() => setParams({})}>Dismiss</button></Note></div>}
+      {params.get("connected") && <div className="mb-4"><Note>{q.data?.find((p) => p.provider === params.get("connected"))?.label ?? label(params.get("connected"))} is connected. The first synchronisation has started. <button className="text-accent hover:underline" onClick={() => setParams({})}>Dismiss</button></Note></div>}
       {params.get("error") && <div className="mb-4"><Note bad>{params.get("error")}</Note></div>}
       <p className="mb-5 max-w-[72ch] text-muted">Connections read by default. Sending email or saving a file always needs your approval of that exact item.</p>
       <Load q={q}>{(rows) => <>{rows.map((p) => (
@@ -96,15 +105,29 @@ export function Connections() {
             {p.source === "app" && <Act kind="quiet" run={() => del("/integrations/{provider}/setup", { provider: p.provider })} done="Setup removed" confirm={{ title: `Remove the ${p.label} setup?`, text: "Stratum forgets the client ID and secret. Connected accounts stop synchronising. Records already imported stay.", action: "Remove setup" }}>Remove setup</Act>}
           </div>
           {p.accounts.map((a) => <div key={a.id} className="panel mt-3 p-4"><div className="mb-2 flex flex-wrap justify-between gap-2"><strong>{a.external_account}</strong><Status value={a.status} /></div>
-            <Facts rows={[["Can do", Object.entries(a.capabilities).filter(([, v]) => v).map(([k]) => label(k)).join(", ") || "Nothing"], ["Last success", dateTime(a.last_success_at) || "Never"], ["Last problem", a.last_error], p.provider === "google" && ["Email labels", ((a.config.labels as string[]) ?? []).join(", ") || "Inbox"]]} />
+            <Facts rows={[["Can do", Object.entries(a.capabilities).filter(([, v]) => v).map(([k]) => label(k)).join(", ") || "Nothing"], ["Last success", dateTime(a.last_success_at) || "Never"], ["Last problem", a.last_error], p.provider === "google" && !!a.capabilities.mail_read && ["Email labels", ((a.config.labels as string[]) ?? []).join(", ") || "Inbox"]]} />
+            <Calendars rows={calendars?.filter((c) => c.account_id === a.id)} />
             <div className="mt-3 flex flex-wrap gap-2"><Act run={async () => { const r = await post("/integrations/accounts/{id}/sync", { id: a.id }); toast(`Started ${(r as { started: number }).started} of its synchronisations`); }}>Synchronise now</Act><Btn onClick={() => setRuns(runs === a.id ? null : a.id)} aria-expanded={runs === a.id}>History</Btn>
-              {p.provider === "google" && <FormBtn text="Choose labels" title="Email labels" action="Save labels" done="Labels saved" initial={a.config} intro="Only email with one of these Gmail labels is read." fields={[{ name: "labels", type: "tags", hint: "Separate with commas. Leave empty for the inbox." }]} save={(v) => patch("/integrations/accounts/{id}", { id: a.id }, { labels: v.labels }, a.version)} />}
+              {p.provider === "google" && !!a.capabilities.mail_read && <FormBtn text="Choose labels" title="Email labels" action="Save labels" done="Labels saved" initial={a.config} intro="Only email with one of these Gmail labels is read." fields={[{ name: "labels", type: "tags", hint: "Separate with commas. Leave empty for the inbox." }]} save={(v) => patch("/integrations/accounts/{id}", { id: a.id }, { labels: v.labels }, a.version)} />}
               {a.status !== "disconnected" && <Act kind="quiet" run={() => post("/integrations/accounts/{id}/disconnect", { id: a.id })} done="Disconnected" confirm={{ title: `Disconnect ${a.external_account}?`, text: "Stratum forgets its access. Records already imported stay. Also remove Stratum in the provider's own security page.", action: "Disconnect" }}>Disconnect</Act>}</div>
             {runs === a.id && <Runs id={a.id} />}</div>)}
         </Section>
       ))}</>}</Load>
       <Crm />
     </>
+  );
+}
+const ACCESS: Record<string, string> = { owner: "Yours", writer: "You can change it", reader: "Read only", free_busy: "Free and busy times only" };
+function Calendars({ rows }: { rows?: S["CalendarOut"][] }) {
+  if (!rows?.length) return null;
+  return (
+    <div className="mt-3">
+      <h3 className="font-semibold">Calendars</h3>
+      <ul className="rows">{rows.map((c) => (
+        <li key={c.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span className="min-w-0 break-words">{c.name}{c.is_primary && " (main calendar)"}</span>
+          <span className="text-muted">{c.missing_since ? `No longer listed since ${dateTime(c.missing_since)}` : ACCESS[c.access]}</span></li>))}
+      </ul>
+    </div>
   );
 }
 function Runs({ id }: { id: string }) {
