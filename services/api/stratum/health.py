@@ -133,6 +133,8 @@ def _own(peak: int, timed_out: int) -> dict[str, Any]:
 
 def report() -> None:
     """This process's own numbers. Asks nothing of the pool."""
+    from .ai import gpu
+
     with _lock:
         database.engine()  # Fixes the size. It opens no connection.
         peak = monitor.window()
@@ -148,10 +150,25 @@ def report() -> None:
                 p.zadd(name, {json.dumps(sample): now})
                 p.zremrangebyscore(name, "-inf", now - SAMPLES_KEPT)
                 p.sadd(KEY + "services", database.SERVICE)
+                if get_settings().gpu_enabled:
+                    p.set(KEY + "gpu", json.dumps(gpu.status()), ex=3 * get_settings().monitor_interval_seconds)
                 p.execute()
             _send()
         except redis.RedisError:
             pass
+
+
+def card() -> tuple[bool, dict[str, Any] | None]:
+    """Whether the graphics card is switched on, and its figures. Only the worker that uses the card can see it."""
+    from .ai import gpu
+
+    try:
+        value = client().get(KEY + "gpu")
+    except redis.RedisError:
+        value = None
+    if value is None:
+        return get_settings().gpu_enabled, gpu.status()
+    return True, json.loads(value)  # type: ignore[arg-type]
 
 
 def pools() -> list[dict[str, Any]]:

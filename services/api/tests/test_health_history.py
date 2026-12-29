@@ -179,6 +179,28 @@ def test_hourly_totals_outlive_the_samples_and_a_restart_of_redis(monkeypatch, d
     assert "Priya" not in json.dumps(db.get(m.Setting, "health_history").value)
 
 
+# --- The graphics card -------------------------------------------------------------------------------------------
+def test_the_card_that_the_worker_sees_is_shown(owner, monkeypatch):
+    """Only the worker has the card. The API cannot see it."""
+    from stratum.ai import gpu
+    from stratum.config import get_settings
+
+    client().flushdb()
+    monkeypatch.setattr(gpu, "status", lambda: None)
+    assert (owner.get("/ops/status")["gpu_enabled"], owner.get("/ops/status")["gpu"]) == (False, None)
+    card = {"name": "NVIDIA GeForce GTX 1650", "memory_total_mib": 4096, "memory_used_mib": 1, "utilisation_percent": 0, "temperature_c": 34, "driver": "580.196.07", "compute_capability": 7.5}
+    with monkeypatch.context() as worker:
+        worker.setattr(get_settings(), "gpu_enabled", True)
+        worker.setattr(gpu, "status", lambda: card)
+        health.report()
+    seen = owner.get("/ops/status")
+    assert seen["gpu"] == card and seen["gpu_enabled"] is True
+    with monkeypatch.context() as worker:
+        worker.setattr(get_settings(), "gpu_enabled", True)
+        health.report()  # Switched on, but the worker finds no card.
+    assert (owner.get("/ops/status")["gpu_enabled"], owner.get("/ops/status")["gpu"]) == (True, None)
+
+
 # --- The page ----------------------------------------------------------------------------------------------------
 def test_status_keeps_its_fields_and_adds_health(owner):
     health.report()

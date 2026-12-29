@@ -274,6 +274,12 @@ def test_pascal_never_uses_fp16():
     assert gpu.compute_type({"compute_capability": 6.1}) == "int8" and gpu.compute_type(None) == "int8"
 
 
+@pytest.mark.parametrize(("name", "expected"), [("NVIDIA GeForce GTX 1650", "int8_float32"), ("NVIDIA GeForce GTX 1660 Ti", "int8_float32"), ("NVIDIA GeForce RTX 3060", "int8_float16")])
+def test_gtx_16_cards_never_use_fp16(name, expected):
+    """Speech models are saved as FP16, so plain int8 would still use it for some layers."""
+    assert gpu.compute_type({"name": name, "compute_capability": 7.5}) == expected
+
+
 def test_job_retry_backoff_dead_letter_and_replay(db, owner):
     calls = []
 

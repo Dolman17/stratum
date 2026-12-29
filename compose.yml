@@ -124,8 +124,11 @@ services:
   # One heavy job at a time: transcription and all local AI calls. It also works without a graphics card.
   worker-gpu:
     <<: *service
-    image: stratum-transcribe:${STRATUM_VERSION:-local}
-    build: { context: ., dockerfile: infra/Dockerfile, target: transcribe, args: *args }
+    # `infra/stratum.sh gpu on` sets STRATUM_GPU=true, which adds the graphics card here and to Ollama. Empty means off.
+    image: stratum-transcribe${STRATUM_GPU:+-cuda}:${STRATUM_VERSION:-local}
+    build: { context: ., dockerfile: infra/Dockerfile, target: "transcribe${STRATUM_GPU:+-cuda}", args: *args }
+    runtime: ${STRATUM_GPU:+nvidia}
+    environment: { <<: *environment, STRATUM_GPU_ENABLED: "${STRATUM_GPU:-false}", NVIDIA_VISIBLE_DEVICES: "${STRATUM_GPU:+all}", NVIDIA_DRIVER_CAPABILITIES: "compute,utility" }
     command: ["celery", "-A", "stratum_worker.app", "worker", "-Q", "gpu", "-c", "1", "-n", "gpu@%h", "--loglevel", "WARNING", "--max-tasks-per-child", "50"]
     stop_grace_period: 2m
     mem_limit: 5g
@@ -141,7 +144,8 @@ services:
     <<: *common
     image: ollama/ollama:${OLLAMA_VERSION:-0.40.26}
     profiles: [ollama]
-    environment: { OLLAMA_MAX_LOADED_MODELS: "1", OLLAMA_NUM_PARALLEL: "1", OLLAMA_KEEP_ALIVE: 5m, OLLAMA_FLASH_ATTENTION: "1", OLLAMA_NOPRUNE: "1", OLLAMA_NO_CLOUD: "1" }
+    runtime: ${STRATUM_GPU:+nvidia}
+    environment: { NVIDIA_VISIBLE_DEVICES: "${STRATUM_GPU:+all}", NVIDIA_DRIVER_CAPABILITIES: "compute,utility", OLLAMA_MAX_LOADED_MODELS: "1", OLLAMA_NUM_PARALLEL: "1", OLLAMA_KEEP_ALIVE: 5m, OLLAMA_FLASH_ATTENTION: "1", OLLAMA_NOPRUNE: "1", OLLAMA_NO_CLOUD: "1" }
     volumes: ["ollama:/root/.ollama"]
     networks: [data, egress]
     healthcheck: { test: ["CMD", "ollama", "list"], interval: 30s, timeout: 10s, retries: 5 }
