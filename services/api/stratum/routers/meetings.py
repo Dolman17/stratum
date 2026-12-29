@@ -17,7 +17,7 @@ from ..context import Context, Ctx
 from ..crud import Resource, read_schema
 from ..errors import ApiError, conflict, invalid
 from ..jobs import enqueue
-from ..services import ingestion, meetings
+from ..services import ingestion, meetings, reports
 
 router = APIRouter()
 RecordingOut = read_schema(m.Recording)
@@ -55,7 +55,7 @@ def calendar(start: AwareDatetime, end: AwareDatetime, ctx: Context):
     if (end - start).days > 100:
         raise invalid("Choose a shorter period", end="Up to 100 days")
     E = m.CalendarEvent
-    return ctx.all(E, E.ends_at > start, E.starts_at < end, E.status != "cancelled", order=E.starts_at)
+    return reports.calendar_events(ctx, E.ends_at > start, E.starts_at < end)
 
 
 class FromEvent(BaseModel):

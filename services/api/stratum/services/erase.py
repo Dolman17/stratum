@@ -11,10 +11,12 @@ import re
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Text, cast, delete, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session, aliased
 
 from .. import approvals, storage
 from .. import models as m
@@ -167,6 +169,11 @@ def _collect(db: Session, p: Plan, root: Any) -> None:
         if name == "meetings":
             events = set(db.scalars(select(m.Meeting.calendar_event_id).where(m.Meeting.id.in_(ids), m.Meeting.calendar_event_id.is_not(None))))
             add("calendar_events", {i for i in events if i})
+        if name == "calendar_events":  # The same meeting in another calendar, unless another client or another meeting record has it.
+            E, S = m.CalendarEvent, aliased(m.CalendarEvent)
+            same = select(E.id).join(S, (E.ical_uid == S.ical_uid) & E.original_start.is_not_distinct_from(S.original_start)).where(S.id.in_(ids))
+            kept = select(m.Meeting.calendar_event_id).where(m.Meeting.calendar_event_id.is_not(None), m.Meeting.id.not_in(p.rows["meetings"]))
+            add(name, set(db.scalars(same.where(or_(E.client_id.is_(None), E.client_id == root.client_id), E.id.not_in(kept)))))
         for child in T.values():
             for key in child.foreign_key_constraints:
                 link = next((e for e in key.elements if e.column is T[name].c.id), None)
@@ -333,6 +340,7 @@ def apply(db: Session, p: Plan) -> list[str]:
         matter_id=None, subject=ERASED, participants=[], classification=None, classification_basis=None, match_candidates=[], status="closed", archived_at=m.now(), version=m.Email.version + 1))  # fmt: skip
     db.execute(update(m.Source).where(m.Source.id.in_(p.sources)).values(matter_id=None))
 
+    _remember_events(db, p.rows["calendar_events"])
     for t in reversed(m.Base.metadata.sorted_tables):
         if found := p.rows.get(t.name):
             db.execute(delete(t).where(t.c.id.in_(found)))
@@ -359,6 +367,26 @@ def apply(db: Session, p: Plan) -> list[str]:
             db.delete(r)
     db.flush()
     return pointers
+
+
+def event_keys(account_id: uuid.UUID | None, external_id: str, ical_uid: str | None, original_start: datetime | None) -> list[str]:
+    """Fingerprints of one event: as this account knows it, and as any other calendar that holds the same meeting does."""
+    keys = [["id", str(account_id), external_id]]
+    if ical_uid:
+        keys.append(["uid", ical_uid, original_start.astimezone(UTC).isoformat() if original_start else ""])
+    return [canonical_hash(k) for k in keys]
+
+
+def event_erased(db: Session, account_id: uuid.UUID, item: dict[str, Any]) -> bool:
+    keys = event_keys(account_id, item["external_id"], item.get("ical_uid"), item.get("original_start"))
+    return db.scalar(select(m.CalendarErasure.id).where(m.CalendarErasure.key.in_(keys)).limit(1)) is not None
+
+
+def _remember_events(db: Session, ids: set[uuid.UUID]) -> None:
+    E = m.CalendarEvent
+    for row in db.execute(select(E.account_id, E.external_id, E.ical_uid, E.original_start).where(E.id.in_(ids), E.account_id.is_not(None))).all():
+        for key in event_keys(*row):
+            db.execute(insert(m.CalendarErasure).values(key=key).on_conflict_do_nothing(index_elements=["key"]))
 
 
 def _leaves(value: Any) -> set[str]:

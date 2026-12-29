@@ -23,16 +23,32 @@ def _iso(at: datetime | None) -> str | None:
     return at.isoformat() if at else None
 
 
+def calendar_events(ctx: Ctx, *where: Any, meetings: Any = ()) -> list[m.CalendarEvent]:
+    """Events to show: from calendars that are read, not cancelled, not declined, each meeting once, and none that has a meeting record in ``meetings``."""
+    E, C = m.CalendarEvent, m.Calendar
+    read = E.calendar_id.is_(None) | E.calendar_id.in_(select(C.id).where(C.is_read))
+    rows = ctx.all(E, *where, E.status != "cancelled", E.my_response.is_distinct_from("declined"), read, order=E.starts_at)
+    same = lambda e: (e.ical_uid, e.starts_at) if e.ical_uid else e.id  # noqa: E731
+    linked = {x.calendar_event_id for x in meetings}
+    # The copy that was filed under a client comes first, so that it is the one that stays.
+    seen = {same(e) for e in rows if e.id in linked}
+    out = []
+    for e in sorted(rows, key=lambda e: (e.client_id is None, e.starts_at)):
+        if same(e) not in seen:
+            seen.add(same(e))
+            out.append(e)
+    return sorted(out, key=lambda e: e.starts_at)
+
+
 def my_day(ctx: Ctx, day: date) -> dict[str, Any]:
     start, end = day_bounds(day)
     names = {c.id: c.name for c in ctx.all(m.Client)}
     refs = {x.id: x.reference for x in ctx.all(m.Matter)}
     who = lambda r: {"client": names.get(r.client_id), "matter_id": str(r.matter_id) if r.matter_id else None, "reference": refs.get(r.matter_id)}  # noqa: E731
     meets = ctx.all(m.Meeting, m.Meeting.starts_at < end, func.coalesce(m.Meeting.ends_at, m.Meeting.starts_at) >= start, m.Meeting.status != "cancelled", m.Meeting.archived_at.is_(None))
-    linked = {x.calendar_event_id for x in meets}
     agenda = [{"kind": "meeting", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "ends_at": _iso(x.ends_at), "status": x.status, "join_url": x.join_url, "all_day": False, **who(x)} for x in meets]
-    events = ctx.all(m.CalendarEvent, m.CalendarEvent.starts_at < end, m.CalendarEvent.ends_at > start, m.CalendarEvent.status != "cancelled")
-    agenda += [{"kind": "event", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "ends_at": _iso(x.ends_at), "status": x.status, "join_url": x.join_url, "all_day": x.all_day, **who(x)} for x in events if x.id not in linked]
+    events = calendar_events(ctx, m.CalendarEvent.starts_at < end, m.CalendarEvent.ends_at > start, meetings=meets)
+    agenda += [{"kind": "event", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "ends_at": _iso(x.ends_at), "status": x.status, "join_url": x.join_url, "all_day": x.all_day, **who(x)} for x in events]
     agenda.sort(key=lambda a: (not a["all_day"], a["starts_at"]))
     T, D = m.Task, m.Deadline
     soon = end + timedelta(days=7)
@@ -65,8 +81,7 @@ def week_plan(ctx: Ctx, monday: date) -> dict[str, Any]:
 def _day_plan(ctx: Ctx, day: date) -> dict[str, Any]:
     start, end = day_bounds(day)
     meets = ctx.all(m.Meeting, m.Meeting.starts_at >= start, m.Meeting.starts_at < end, m.Meeting.status != "cancelled", m.Meeting.archived_at.is_(None), order=m.Meeting.starts_at)
-    linked = {x.calendar_event_id for x in meets}
-    events = [e for e in ctx.all(m.CalendarEvent, m.CalendarEvent.starts_at >= start, m.CalendarEvent.starts_at < end, m.CalendarEvent.status != "cancelled", order=m.CalendarEvent.starts_at) if e.id not in linked]
+    events = calendar_events(ctx, m.CalendarEvent.starts_at >= start, m.CalendarEvent.starts_at < end, meetings=meets)
     tasks = ctx.all(m.Task, m.Task.due_at >= start, m.Task.due_at < end, m.Task.state.in_(("open", "waiting")), m.Task.archived_at.is_(None), order=m.Task.due_at)
     deadlines = ctx.all(m.Deadline, m.Deadline.due_at >= start, m.Deadline.due_at < end, m.Deadline.state == "open", m.Deadline.archived_at.is_(None), order=m.Deadline.due_at)
     out: list[dict[str, Any]] = [{"kind": "meeting", "id": str(x.id), "title": x.title, "at": _iso(x.starts_at)} for x in meets] + [{"kind": "event", "id": str(x.id), "title": x.title, "at": _iso(x.starts_at)} for x in events]

@@ -201,6 +201,29 @@ def calendars(ctx: Owner):
     return ctx.db.scalars(select(C).join(A, A.id == C.account_id).where(A.status != "disconnected", A.archived_at.is_(None)).order_by(A.created_at, C.is_primary.desc(), C.name)).all()
 
 
+class CalendarIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_read: bool
+
+
+@router.patch("/calendars/{id}", response_model=CalendarOut, tags=["integrations"])
+def choose_calendar(id: uuid.UUID, body: CalendarIn, ctx: Owner, if_match: IfMatch = None):
+    """Read this calendar's events or stop. Stopping hides the events already read and deletes nothing."""
+    row = ctx.get(m.Calendar, id, lock=True)
+    check_version(row, if_match)
+    if body.is_read and row.access == "free_busy":
+        raise conflict("calendar_not_readable", "Only free and busy times are shared with you, so its events cannot be read")
+    if body.is_read and not row.is_read:
+        row.full_read_at = None
+    row.is_read = body.is_read
+    ctx.audit("calendar.read_on" if body.is_read else "calendar.read_off", row)
+    account = ctx.db.get(m.IntegrationAccount, row.account_id)
+    if body.is_read and account and account.status in ("connected", "error"):
+        sync.start(ctx.db, account, "sync.calendar")
+    ctx.db.commit()
+    return row
+
+
 @router.get("/integrations/crm", tags=["integrations"])
 def crm_capability(ctx: Owner) -> dict[str, Any]:
     return {"available": False, "detail": "No CRM is connected. Capsule, Zoho and CSV adapters can be added through the adapter interface.", "operations": [n for n in dir(crm.CrmAdapter) if not n.startswith("_")]}
