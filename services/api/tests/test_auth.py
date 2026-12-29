@@ -43,7 +43,8 @@ def test_mfa_login_recovery_code_and_replay(http, person, db):
     assert http.get("/api/v1/clients").status_code == 200
     http.cookies.clear()
     assert login(http).json()["code"] == "mfa_required"
-    used = pyotp.TOTP(secret).now()
+    db.refresh(person)
+    used = pyotp.TOTP(secret).at(person.mfa_last_step * 30)  # Not now(): a new code may have started since.
     assert login(http, code=used).status_code == 401  # The code used to enrol cannot be used again.
     assert login(http, code=codes[0]).status_code == 200
     http.cookies.clear()
