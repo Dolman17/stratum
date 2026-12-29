@@ -24,10 +24,12 @@ def _iso(at: datetime | None) -> str | None:
 
 
 def calendar_events(ctx: Ctx, *where: Any, meetings: Any = ()) -> list[m.CalendarEvent]:
-    """Events to show: from calendars that are read, not cancelled, not declined, each meeting once, and none that has a meeting record in ``meetings``."""
+    """Events to show: from calendars that are read, not cancelled, not declined, not a copy that Stratum made, each meeting once, and none that has a meeting record in ``meetings``."""
     E, C = m.CalendarEvent, m.Calendar
     read = E.calendar_id.is_(None) | E.calendar_id.in_(select(C.id).where(C.is_read))
-    rows = ctx.all(E, *where, E.status != "cancelled", E.my_response.is_distinct_from("declined"), read, order=E.starts_at)
+    copies = select(m.CalendarLink.label)
+    original = E.label.is_(None) | E.label.not_in(copies)
+    rows = ctx.all(E, *where, original, E.status != "cancelled", E.my_response.is_distinct_from("declined"), read, order=E.starts_at)
     same = lambda e: (e.ical_uid, e.starts_at) if e.ical_uid else e.id  # noqa: E731
     linked = {x.calendar_event_id for x in meetings}
     # The copy that was filed under a client comes first, so that it is the one that stays.

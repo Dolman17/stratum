@@ -77,7 +77,7 @@ def test_a_personal_microsoft_calendar_connects_without_touching_teams(owner, ht
     assert scopes == ["offline_access", "User.Read", "Calendars.Read"]
     shown = provider(owner, PERSONAL)["accounts"]
     assert [a["external_account"] for a in shown] == ["rowan@home.example"]
-    assert shown[0]["capabilities"] == {"calendar_read": True, "calendar_list": True}
+    assert shown[0]["capabilities"] == {"calendar_read": True, "calendar_list": True, "calendar_write": False}
     assert [a["id"] for a in provider(owner, "microsoft")["accounts"]] == [str(teams.id)]
     db.refresh(teams)
     assert teams.status == "connected" and teams.application is None
@@ -138,7 +138,7 @@ def test_a_calendar_only_google_account_is_never_asked_for_gmail(owner, http, re
     work()
     row = provider(owner, "google")["accounts"][0]
     assert row["external_account"] == "rowan@home.example" and row["status"] == "connected"
-    assert row["capabilities"] == {"mail_read": False, "mail_send": False, "calendar_read": True, "calendar_list": True}
+    assert row["capabilities"] == {"mail_read": False, "mail_send": False, "calendar_read": True, "calendar_list": True, "calendar_write": False}
     assert not any("gmail" in host for host, _ in calls.log)
 
 

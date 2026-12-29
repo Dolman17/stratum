@@ -174,6 +174,9 @@ def _collect(db: Session, p: Plan, root: Any) -> None:
             same = select(E.id).join(S, (E.ical_uid == S.ical_uid) & E.original_start.is_not_distinct_from(S.original_start)).where(S.id.in_(ids))
             kept = select(m.Meeting.calendar_event_id).where(m.Meeting.calendar_event_id.is_not(None), m.Meeting.id.not_in(p.rows["meetings"]))
             add(name, set(db.scalars(same.where(or_(E.client_id.is_(None), E.client_id == root.client_id), E.id.not_in(kept)))))
+            L = m.CalendarLink  # Copies that Stratum made.
+            copies = select(E.id).join(L, (L.target_calendar_id == E.calendar_id) & (L.target_external_id == E.external_id)).join(S, (S.calendar_id == L.source_calendar_id) & (S.external_id == L.source_external_id))
+            add(name, set(db.scalars(copies.where(S.id.in_(ids)))))
         for child in T.values():
             for key in child.foreign_key_constraints:
                 link = next((e for e in key.elements if e.column is T[name].c.id), None)
@@ -384,9 +387,18 @@ def event_erased(db: Session, account_id: uuid.UUID, item: dict[str, Any]) -> bo
 
 def _remember_events(db: Session, ids: set[uuid.UUID]) -> None:
     E = m.CalendarEvent
-    for row in db.execute(select(E.account_id, E.external_id, E.ical_uid, E.original_start).where(E.id.in_(ids), E.account_id.is_not(None))).all():
-        for key in event_keys(*row):
+    for calendar_id, account_id, external_id, uid, original in db.execute(select(E.calendar_id, E.account_id, E.external_id, E.ical_uid, E.original_start).where(E.id.in_(ids), E.account_id.is_not(None))).all():
+        for key in event_keys(account_id, external_id, uid, original):
             db.execute(insert(m.CalendarErasure).values(key=key).on_conflict_do_nothing(index_elements=["key"]))
+        # Changes that were made or prepared here, with their previews.
+        for box in db.scalars(select(m.Outbox).where(m.Outbox.topic == "calendar.write", m.Outbox.payload["calendar_id"].astext == str(calendar_id), m.Outbox.payload["external_id"].astext == external_id)):
+            box.payload = {**box.payload, "fields": {}}
+            if box.state != "delivered":
+                box.state = "failed"
+            if (approval := db.get(m.Approval, uuid.UUID(box.idempotency_key.rpartition(":")[2]))) is not None:
+                approval.summary = {"removed": ERASED}
+                if approval.status in ("pending", "approved"):
+                    approval.status = "expired"
 
 
 def _leaves(value: Any) -> set[str]:

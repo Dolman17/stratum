@@ -65,6 +65,12 @@ class Conflict(ProviderError):
     status = 409
 
 
+class Changed(ProviderError):
+    """The item is no longer as it was when the change was prepared."""
+
+    status = 409
+
+
 class Uncertain(ProviderError):
     """The request may have been carried out; check before trying again."""
 
@@ -91,6 +97,8 @@ def check(reply: httpx.Response, name: str) -> httpx.Response:
         raise Conflict(f"{name} reported a conflict")
     if code == 410:
         raise CursorExpired(f"{name} asked for a fresh sync")
+    if code == 412:
+        raise Changed(f"{name} reports that this item has changed since. Nothing was written")
     if code == 429 or code >= 500:
         raw = reply.headers.get("retry-after", "")
         raise Temporary(f"{name} is temporarily unavailable ({code})", float(raw) if raw.isdigit() else None)
@@ -172,7 +180,10 @@ def exchange(db: Session, oauth: OAuth, state_row: m.OAuthState, code: str, veri
 def granted(tokens: dict[str, Any]) -> list[str]:
     """The permissions that were given. Microsoft writes some of them in full, as addresses, and some not."""
     given = tokens.get("scope") or ""
-    return sorted({s.removeprefix("https://graph.microsoft.com/") for s in (given.split() if isinstance(given, str) else given)})
+    out = {s.removeprefix("https://graph.microsoft.com/") for s in (given.split() if isinstance(given, str) else given)}
+    if "Calendars.ReadWrite" in out:  # Includes reading, and Microsoft may then name only this one.
+        out.add("Calendars.Read")
+    return sorted(out)
 
 
 def save_account(db: Session, oauth: OAuth, tokens: dict[str, Any], external_account: str) -> m.IntegrationAccount:

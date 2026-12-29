@@ -14,7 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine, delete, func, or_, select, text, true, update
+from sqlalchemy import String, cast, create_engine, delete, func, or_, select, text, true, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -448,6 +448,9 @@ def maintenance(db: Session, row: m.Job) -> dict[str, Any]:
     db.execute(delete(m.OAuthState).where(m.OAuthState.expires_at < at - timedelta(days=1)))
     db.execute(delete(m.DeviceLogin).where(m.DeviceLogin.expires_at < at - timedelta(days=1)))
     db.execute(delete(m.Outbox).where(m.Outbox.topic == "job.wake", m.Outbox.state == "delivered", m.Outbox.created_at < at - timedelta(days=7)))
+    # Calendar changes that nobody approved. Those that were attempted are kept.
+    db.execute(delete(m.Outbox).where(m.Outbox.topic == "calendar.write", m.Outbox.state == "pending", m.Outbox.attempts == 0, m.Outbox.created_at < at - timedelta(days=2),
+               ~select(m.Job.id).where(m.Job.kind == "calendar.write", m.Job.payload["outbox_id"].astext == cast(m.Outbox.id, String)).exists()))  # fmt: skip
     db.execute(delete(m.Job).where(m.Job.status == "succeeded", m.Job.finished_at < at - timedelta(days=30)))
     stale = m.now().timestamp() - 24 * 3600
     for path in storage.temp_dir().iterdir():

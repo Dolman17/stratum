@@ -49,6 +49,14 @@ Stratum only reads at this stage. Nothing is written to any calendar.
 - [ ] **Read** on a Microsoft test calendar: a single event, a weekly series with one moved date, and an all-day event arrive with the right London times
 - [ ] An event deleted at each provider becomes cancelled in Stratum
 - [ ] An event moved to another Microsoft calendar keeps its ID
+
+### Changing test calendars (Stage 6, only after the owner approves it)
+Until then, changing calendars is switched off, and nothing here can be tried.
+- [ ] Each provider creates, changes and deletes a made-up event, and the calendar app shows the same
+- [ ] Microsoft makes one event when the same transaction ID is sent twice, and finds an event by its label
+- [ ] An all-day event keeps its dates at Microsoft, also across a clock change
+- [ ] Moving one date of a series leaves the others alone
+- [ ] Google emails a guest only for an approved change. Note when Microsoft does
 - [ ] **Stop reading** hides the events, and Read brings them back
 - [ ] The next day, both accounts are still connected
 

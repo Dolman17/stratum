@@ -25,10 +25,10 @@ from ..crud import IfMatch, Page, Resource, byte_range, check_version, paginate,
 from ..crypto import decrypt_bytes, encrypt_json
 from ..db import new_session
 from ..errors import ApiError, conflict, invalid, not_found, temporary
-from ..integrations import base, crm, dropbox, google, microsoft, sync
+from ..integrations import base, calendar_write, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
 from ..services import documents, erase, ops, schedule, sending, subject
-from .intake import ApprovalOut
+from .intake import ApprovalOut, JobRef
 
 router = APIRouter()
 AccountOut = read_schema(m.IntegrationAccount)
@@ -59,11 +59,12 @@ class ProviderOut(BaseModel):
 @router.get("/integrations", response_model=list[ProviderOut], tags=["integrations"])
 def integrations(ctx: Owner):
     out = []
+    writing = calendar_write.mode(ctx.db) != "off"
     for name in sync.CONNECTIONS:
         o = sync.oauth_for(name)
         rows = ctx.db.scalars(select(m.IntegrationAccount).where(m.IntegrationAccount.provider == o.provider, m.IntegrationAccount.application.is_not_distinct_from(o.application), m.IntegrationAccount.archived_at.is_(None))).all()
         client = connections.oauth_client(name)
-        out.append({"provider": name, "label": o.label, "configured": client.source is not None, "source": client.source, "client_id": client.client_id, "tenant": client.tenant, "saved_at": client.saved_at, "secret_expires_on": client.secret_expires_on, "redirect_uri": o.redirect_uri, "scope_sets": o.scope_sets, "accounts": rows})
+        out.append({"provider": name, "label": o.label, "configured": client.source is not None, "source": client.source, "client_id": client.client_id, "tenant": client.tenant, "saved_at": client.saved_at, "secret_expires_on": client.secret_expires_on, "redirect_uri": o.redirect_uri, "scope_sets": {k: v for k, v in o.scope_sets.items() if k != "calendar_write" or writing}, "accounts": rows})
     return out
 
 
@@ -105,6 +106,8 @@ class ConnectIn(BaseModel):
 
 @router.post("/integrations/{provider}/connect", tags=["integrations"])
 def connect(provider: str, body: ConnectIn, ctx: Owner) -> dict[str, str]:
+    if body.scope_set == "calendar_write":
+        calendar_write.require_on(ctx.db)
     url = base.start(ctx.db, sync.oauth_for(_known(provider)), body.scope_set, ctx.user.id, body.desktop)
     ctx.audit("integration.connect_started", None, details={"provider": provider, "scope_set": body.scope_set})
     ctx.db.commit()
@@ -224,6 +227,28 @@ def choose_calendar(id: uuid.UUID, body: CalendarIn, ctx: Owner, if_match: IfMat
     return row
 
 
+@router.post("/calendar-changes", response_model=ApprovalOut, status_code=201, tags=["integrations"])
+def request_change(body: calendar_write.ChangeIn, ctx: Owner):
+    """Prepare one change to a calendar. Nothing is written until the returned approval is approved and carried out."""
+    row = calendar_write.request(ctx, body)
+    ctx.db.commit()
+    return row
+
+
+@router.get("/calendar-changes", response_model=list[calendar_write.ChangeOut], tags=["integrations"])
+def unfinished_changes(ctx: Owner):
+    """Approved changes that have not been confirmed, or that failed."""
+    return calendar_write.unfinished(ctx.db)
+
+
+@router.post("/calendar-changes/{id}/check", response_model=JobRef, status_code=202, tags=["integrations"])
+def check_change(id: uuid.UUID, ctx: Owner):
+    """Look in the calendar for a change that was not confirmed, and make it only if it is not there."""
+    job = calendar_write.check_again(ctx, id)
+    ctx.db.commit()
+    return job
+
+
 @router.get("/integrations/crm", tags=["integrations"])
 def crm_capability(ctx: Owner) -> dict[str, Any]:
     return {"available": False, "detail": "No CRM is connected. Capsule, Zoho and CSV adapters can be added through the adapter interface.", "operations": [n for n in dir(crm.CrmAdapter) if not n.startswith("_")]}
@@ -282,6 +307,8 @@ def execute(id: uuid.UUID, ctx: Owner):
         result["status"] = ai.status
     elif row.action == "retention.purge":
         result["purge_run_id"] = str(ops.purge(ctx, row.id).id)
+    elif row.action == calendar_write.ACTION:
+        result["job_id"] = str(calendar_write.execute(ctx, row).id)
     elif row.action == erase.ACTION:
         result["purge_run_id"] = str(erase.execute(ctx, row).id)
     else:
@@ -319,7 +346,7 @@ def retry(id: uuid.UUID, ctx: Owner):
     row = ctx.get(m.Job, id, lock=True)
     if row.status not in ("dead", "failed", "cancelled"):
         raise conflict("wrong_state", f"This job is {row.status}")
-    if row.kind in ("email.send", "document.publish"):
+    if row.kind in ("email.send", "document.publish", "calendar.write"):
         raise conflict("approval_required", "Resolve or approve this delivery on its own page")
     replay(ctx.db, row)
     ctx.audit("job.retried", row, details={"kind": row.kind})
@@ -332,8 +359,8 @@ def cancel_job(id: uuid.UUID, ctx: Owner):
     row = ctx.get(m.Job, id, lock=True)
     if row.status != "queued":
         raise conflict("wrong_state", f"This job is {row.status}")
-    if row.kind == "email.send":
-        raise conflict("already_sending", "An approved email cannot be withdrawn here")
+    if row.kind in ("email.send", "calendar.write"):
+        raise conflict("already_sending", "An approved email or calendar change cannot be withdrawn here")
     row.status, row.finished_at = "cancelled", m.now()
     ctx.audit("job.cancelled", row, details={"kind": row.kind})
     ctx.db.commit()

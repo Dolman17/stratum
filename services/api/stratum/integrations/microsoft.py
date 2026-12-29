@@ -11,12 +11,13 @@ from zoneinfo import ZoneInfo
 
 from .. import models as m
 from ..connections import PERSONAL_CALENDAR, oauth_client
-from .base import Api, OAuth, ProviderError
+from .base import Api, NotFound, OAuth, ProviderError, Uncertain
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 MEETINGS = "OnlineMeetings.Read"
 TRANSCRIPTS = "OnlineMeetingTranscript.Read.All"
 CALENDARS = "Calendars.Read"
+CALENDARS_WRITE = "Calendars.ReadWrite"
 
 
 def oauth() -> OAuth:
@@ -31,7 +32,8 @@ def calendar_oauth() -> OAuth:
     root = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
     return OAuth(
         "microsoft", "Microsoft calendar (personal)", f"{root}/authorize", f"{root}/token",
-        {"calendar": ["offline_access", "User.Read", CALENDARS]}, {}, {"calendar_read": CALENDARS, "calendar_list": CALENDARS}, PERSONAL_CALENDAR,
+        {"calendar": ["offline_access", "User.Read", CALENDARS], "calendar_write": ["offline_access", "User.Read", CALENDARS, CALENDARS_WRITE]}, {},
+        {"calendar_read": CALENDARS, "calendar_list": CALENDARS, "calendar_write": CALENDARS_WRITE}, PERSONAL_CALENDAR,
     )  # fmt: skip
 
 
@@ -88,7 +90,9 @@ def calendars(api: Api) -> list[dict[str, Any]]:
 # --- Events -----------------------------------------------------------------------------------------------------
 # Without the first, an event gets another ID when it moves to another folder.
 PREFER = {"Prefer": 'IdType="ImmutableId", outlook.timezone="UTC", outlook.body-content-type="text"'}
-FIELDS = "id,iCalUId,changeKey,subject,body,start,end,isAllDay,isCancelled,originalStart,originalStartTimeZone,location,showAs,sensitivity,responseStatus,organizer,attendees,onlineMeeting,seriesMasterId"
+FIELDS = "id,iCalUId,changeKey,subject,body,start,end,isAllDay,isCancelled,originalStart,originalStartTimeZone,location,showAs,sensitivity,responseStatus,organizer,isOrganizer,attendees,onlineMeeting,seriesMasterId"
+LABEL = "String {5b1f7c52-3f0e-4c8e-9a54-6f1c0a2d7e11} Name StratumLabel"  # A property that Outlook does not show.
+EXPAND = f"singleValueExtendedProperties($filter=id eq '{LABEL}')"
 LONDON = ZoneInfo("Europe/London")
 AVAILABILITY = {"free": "free", "tentative": "tentative", "oof": "out_of_office", "workingElsewhere": "working_elsewhere"}
 RESPONSES = {"organizer": "accepted", "accepted": "accepted", "tentativelyAccepted": "tentative", "declined": "declined", "notResponded": "needs_action"}
@@ -123,6 +127,8 @@ def parse_event(e: dict[str, Any]) -> dict[str, Any]:
         "availability": AVAILABILITY.get(e.get("showAs", ""), "busy"), "visibility": "private" if e.get("sensitivity") in ("personal", "private", "confidential") else "default",
         "my_response": RESPONSES.get((e.get("responseStatus") or {}).get("response", "")), "location": ((e.get("location") or {}).get("displayName") or "")[:1000] or None,
         "description": ((e.get("body") or {}).get("content") or "").strip()[:20_000] or None,
+        "is_organiser": e.get("isOrganizer"),
+        "label": next((p["value"] for p in e.get("singleValueExtendedProperties") or [] if p["id"].lower() == LABEL.lower()), None),
     }  # fmt: skip
 
 
@@ -132,9 +138,65 @@ def _calendar(calendar: m.Calendar) -> str:
 
 def events(api: Api, calendar: m.Calendar, cursor: str | None, start: datetime, end: datetime) -> tuple[list[dict[str, Any]], str | None]:
     """Always the whole window, so there is no cursor: a list of changes leaves out most details of repeated events."""
-    rows = _pages(api, f"{_calendar(calendar)}/calendarView", PREFER, startDateTime=start.isoformat(), endDateTime=end.isoformat(), **{"$top": 100, "$select": FIELDS})
+    rows = _pages(api, f"{_calendar(calendar)}/calendarView", PREFER, startDateTime=start.isoformat(), endDateTime=end.isoformat(), **{"$top": 100, "$select": FIELDS, "$expand": EXPAND})
     return [parse_event(e) for e in rows], None
 
 
 def event(api: Api, calendar: m.Calendar, external_id: str) -> dict[str, Any]:
-    return parse_event(api.request("GET", f"{_calendar(calendar)}/events/{quote(external_id, safe='')}", headers=PREFER, params={"$select": FIELDS}).json())
+    return parse_event(api.request("GET", f"{_calendar(calendar)}/events/{quote(external_id, safe='')}", headers=PREFER, params={"$select": FIELDS, "$expand": EXPAND}).json())
+
+
+# --- Writing ----------------------------------------------------------------------------------------------------
+SHOW_AS = {"out_of_office": "oof", "working_elsewhere": "workingElsewhere"}
+
+
+def _body(fields: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if "title" in fields:
+        out["subject"] = fields["title"]
+    if "location" in fields:
+        out["location"] = {"displayName": fields["location"] or ""}
+    if "description" in fields:
+        out["body"] = {"contentType": "text", "content": fields["description"] or ""}
+    if "start" in fields:
+        # An all-day event runs from midnight to midnight in the zone that is sent, and is read back in the same one.
+        at = lambda v: {"dateTime": f"{v}T00:00:00" if fields["all_day"] else _utc(v), "timeZone": "UTC"}  # noqa: E731
+        out |= {"isAllDay": fields["all_day"], "start": at(fields["start"]), "end": at(fields["end"])}
+    if "availability" in fields:
+        out["showAs"] = SHOW_AS.get(fields["availability"], fields["availability"])
+    if "private" in fields:
+        out["sensitivity"] = "private" if fields["private"] else "normal"
+    return out
+
+
+def _utc(text: str) -> str:
+    return datetime.fromisoformat(text).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def written(api: Api, calendar: m.Calendar, external_id: str | None, label: str | None = None) -> dict[str, Any] | None:
+    """The event as it is now, or nothing when it is not there. A new event has no known ID yet, so it is looked up by its label."""
+    if external_id:
+        try:
+            return event(api, calendar, external_id)
+        except NotFound:
+            return None
+    found = _pages(api, f"{_calendar(calendar)}/events", PREFER, **{"$filter": f"singleValueExtendedProperties/Any(ep: ep/id eq '{LABEL}' and ep/value eq '{label}')", "$select": FIELDS, "$expand": EXPAND})
+    return parse_event(found[0]) if found else None
+
+
+def create(api: Api, calendar: m.Calendar, external_id: str | None, label: str, fields: dict[str, Any], quiet: bool) -> dict[str, Any]:
+    body = {**_body(fields), "transactionId": label, "singleValueExtendedProperties": [{"id": LABEL, "value": label}], **({"isReminderOn": False} if quiet else {})}
+    return {**parse_event(api.request("POST", f"{_calendar(calendar)}/events", json=body, headers=PREFER, mutating=True).json()), "label": label}
+
+
+def change(api: Api, calendar: m.Calendar, external_id: str, version: str, fields: dict[str, Any], guests: bool) -> dict[str, Any]:
+    """Microsoft emails guests itself, and offers no way to stop it. The caller has just compared the version."""
+    api.request("PATCH", f"{_calendar(calendar)}/events/{quote(external_id, safe='')}", json=_body(fields), headers=PREFER, mutating=True)
+    try:
+        return event(api, calendar, external_id)
+    except ProviderError as exc:  # It was changed. Only what it looks like now is unknown.
+        raise Uncertain("Microsoft accepted the change but did not show the result") from exc
+
+
+def remove(api: Api, calendar: m.Calendar, external_id: str, version: str, guests: bool) -> None:
+    api.request("DELETE", f"{_calendar(calendar)}/events/{quote(external_id, safe='')}", headers=PREFER, mutating=True)
