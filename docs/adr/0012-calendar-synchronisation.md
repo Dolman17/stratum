@@ -34,7 +34,7 @@ Approved by the owner on 29 December 2026, to be built in stages. This record sa
 **Only the owner sees the list of calendars.** They can hold several clients' events and private ones, so they belong to no client.
 
 ## Writing
-**Off, in three places.** A setting that no screen can change yet, a mark on each test calendar, and the permission of the account. All three are checked when a change is prepared, when it is carried out, and just before it is written. The only settings are off and test. Real calendars will need a change to the code, which the owner approves as Stage 10.
+**Off, in three places.** A setting that only the owner changes, a mark on each test calendar, and the permission of the account. All three are checked when a change is prepared, when it is carried out, and just before it is written. The only settings are off and test. Real calendars will need a change to the code, which the owner approves as Stage 10.
 
 **The smallest permission.** Google is asked for `calendar.events.owned`, which covers only calendars that the account owns. Microsoft has no such choice for personal accounts, so Stratum itself refuses calendars that belong to others.
 
@@ -45,3 +45,22 @@ Approved by the owner on 29 December 2026, to be built in stages. This record sa
 **A newer version wins.** Google refuses a change if the event has moved on. For Microsoft, Stratum compares the version just before it writes. An edit in the moment between the two could still be overwritten, but only in the details that this change sets.
 
 **Links are records of their own.** A link joins one event to its one copy in a calendar, with the versions of both. The database refuses a second copy. If a copy cannot be written safely, its link is held, not retried for ever.
+
+## Synchronisation
+**One pair of calendars, with one approved policy.** Each direction has rules of its own inside the policy. The approval covers the accounts, both calendars and every rule. A policy is a fixed row, never edited. Each run, and each write just before it happens, compares the policy with the approval again. Starting again after a pause uses the same approval step, because only pausing is free.
+
+**A trial run of exactly these rules comes first.** It must be less than a day old. It uses a connection that refuses anything but reading.
+
+**Runs compare what is stored, not what arrived.** Each run reads both calendars and compares every event with its copy, so a lost run leaves no gap. Runs that change nothing are not recorded.
+
+**The provider is asked before a copy is called changed or deleted.** A new version number without a change in the content is not a conflict.
+
+**Too many deletions at once stop the run.** The limit is five, or a tenth of all copies. One deletion never counts as too many, otherwise a person with few events would be stopped each time.
+
+**One run at a time.** A lock with an end time and a rising number covers a pair, because a database lock would be lost while waiting for a provider. One calendar is also read by one job at a time, so that an older reading cannot replace a newer one.
+
+**Doubt about clients counts as a match.** Names and references in the text count, as well as addresses. This makes some personal events "Busy" without need, which is the safer mistake.
+
+**Both calendars must be test calendars,** also the one that is only read, because a copy discloses its original to another provider.
+
+**History holds IDs, not titles.** Titles are looked up when a page is shown, so an event that was permanently removed is not named.

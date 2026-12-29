@@ -108,7 +108,7 @@ Permissions that Stratum asks for:
 | Microsoft calendar (personal) | `offline_access`, `User.Read`, `Calendars.Read` | |
 
 - While a Google app is in testing, Google ends access after seven days and you connect again. Publishing the app avoids this.
-- Permission to change calendars (`calendar.events.owned` and `Calendars.ReadWrite`) exists in the code, but is not offered and is refused while changing calendars is switched off.
+- Permission to change calendars (`calendar.events.owned` and `Calendars.ReadWrite`) is offered only after you choose **Allow test calendars** in Settings, Calendar sync.
 - For calendars, see [CALENDAR.md](CALENDAR.md).
 - For Dropbox, then map each client's folder on the client's page. Stratum reads nothing outside those folders.
 - When a client hosts a Teams meeting, their settings usually refuse you. Stratum says so, and you import the transcript or your own recording.

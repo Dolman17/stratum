@@ -8,7 +8,7 @@ from email import policy
 from email.parser import BytesParser
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -211,9 +211,11 @@ def sync_calendar(db: Session, row: m.Job) -> dict[str, Any]:
         total, problem = {"changed": 0, "cancelled": 0}, None
         for id_ in db.scalars(select(C.id).where(C.account_id == account.id, C.is_read, C.missing_since.is_(None)).order_by(C.is_primary.desc(), C.name)).all():
             try:
-                for key, n in _read_calendar(db, account, db.get(C, id_)).items():  # type: ignore[arg-type]
+                for key, n in read_calendar(db, account, db.get(C, id_)).items():  # type: ignore[arg-type]
                     total[key] += n
                 db.commit()
+            except Busy:
+                db.rollback()  # It is being read, which is all that was asked.
             except Forbidden as exc:  # One calendar. The others are still read, and the fault is reported at the end.
                 db.rollback()
                 problem = exc
@@ -224,6 +226,30 @@ def sync_calendar(db: Session, row: m.Job) -> dict[str, Any]:
         return total
 
     return run_stream(db, row, account, "calendar", work)
+
+
+class Busy(Exception):
+    """Another job reads this calendar at the moment."""
+
+
+def read_calendar(db: Session, account: m.IntegrationAccount, calendar: m.Calendar) -> dict[str, int]:
+    """Read one calendar, one job at a time. The caller commits."""
+    C, now, id_ = m.Calendar, m.now(), calendar.id
+    mark = lambda until, *where: db.execute(update(C).where(C.id == id_, *where).values(reading_until=until).returning(C.id).execution_options(synchronize_session=False)).first()  # noqa: E731
+    free = mark(now + timedelta(minutes=10), or_(C.reading_until.is_(None), C.reading_until < now))
+    db.commit()
+    if not free:
+        raise Busy(f"Another job is reading {calendar.name}")
+    try:
+        out = _read_calendar(db, account, calendar)
+        db.flush()
+        mark(None)
+        return out
+    except BaseException:
+        db.rollback()
+        mark(None)
+        db.commit()
+        raise
 
 
 def _read_calendar(db: Session, account: m.IntegrationAccount, calendar: m.Calendar) -> dict[str, int]:

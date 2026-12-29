@@ -123,10 +123,12 @@ function Calendars({ rows }: { rows?: S["CalendarOut"][] }) {
   return (
     <div className="mt-3">
       <h3 className="font-semibold">Calendars</h3>
-      <p className="max-w-[72ch] text-muted">Stratum reads events only from the calendars that you choose, and never changes them. Until every item in Governance sign-off is confirmed, choose only calendars with made-up events.</p>
+      <p className="max-w-[72ch] text-muted">Stratum reads events only from the calendars that you choose. It can change only test calendars, and only after you allow that in Calendar sync. Until every item in Governance sign-off is confirmed, choose only calendars with made-up events.</p>
       <ul className="rows">{rows.map((c) => (
         <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5"><span className="min-w-0 break-words">{c.name}{c.is_primary && " (main calendar)"}</span>
-          <span className="flex flex-wrap items-center gap-3"><span className="text-muted">{c.missing_since ? `No longer listed since ${dateTime(c.missing_since)}` : ACCESS[c.access]}{c.is_read && ", read by Stratum"}</span>
+          <span className="flex flex-wrap items-center gap-3"><span className="text-muted">{c.missing_since ? `No longer listed since ${dateTime(c.missing_since)}` : ACCESS[c.access]}{c.is_read && ", read by Stratum"}{c.is_test && ", test calendar"}</span>
+            {(c.is_test || c.access === "owner" && !c.is_primary && !c.missing_since) && <Act aria-label={`${c.is_test ? "Stop using" : "Use"} ${c.name} as a test calendar`} run={() => patch("/calendars/{id}", { id: c.id }, { is_test: !c.is_test }, c.version)} done={c.is_test ? `${c.name} is no longer a test calendar` : `${c.name} is a test calendar`}
+              confirm={c.is_test ? undefined : { title: `Use ${c.name} as a test calendar?`, text: "Only do this for a calendar that holds nothing but made-up events. Once you allow it in Calendar sync, Stratum can add, change and delete events in it.", action: "Use as test calendar" }}>{c.is_test ? "Not a test calendar" : "Use as test calendar"}</Act>}
             {(c.is_read || c.access !== "free_busy" && !c.missing_since) && <Act aria-label={`${c.is_read ? "Stop reading" : "Read"} ${c.name}`} run={() => patch("/calendars/{id}", { id: c.id }, { is_read: !c.is_read }, c.version)} done={c.is_read ? `Stopped reading ${c.name}. Its events are hidden, not deleted` : `Reading ${c.name}`}>{c.is_read ? "Stop reading" : "Read"}</Act>}</span></li>))}
       </ul>
     </div>

@@ -23,7 +23,7 @@ class Calendars:
         self.lose, self.refuse, self.writes = 0, 0, []  # How many of the next writes happen without a reply, or are refused.
 
     def put(self, cal, id_, days=1, **kw):
-        start = NOON + timedelta(days=days)
+        start = kw.get("start") or NOON + timedelta(days=days)
         event = {"id": id_, "title": id_, "start": start, "end": start + timedelta(hours=1), "gone": False, "raw": {}, **kw}
         self.store.setdefault(cal, {})[id_] = event
         self.touch(cal, event)
@@ -126,3 +126,19 @@ class Calendars:
                 e[k] = datetime.fromisoformat(body.pop(k)["dateTime"]).replace(tzinfo=UTC)
                 e["raw"].pop(k, None)
         e["raw"] |= {k: {a: b for a, b in v.items() if b is not None} if isinstance(v, dict) else v for k, v in body.items()}
+
+
+def approve_rules(db, sync, owner_id):
+    """What approving in the app does, for tests that are about something else. Returns the authority to write copies."""
+    from stratum import models as m
+    from stratum.crypto import canonical_hash
+    from stratum.integrations import calendar_sync
+
+    approval = m.Approval(action="calendar.sync", target_id=str(sync.id), payload_hash=canonical_hash(calendar_sync.terms(db, sync, sync.rules)), status="used", expires_at=m.now(), requested_by=owner_id)
+    db.add(approval)
+    db.flush()
+    policy = m.CalendarSyncPolicy(sync_id=sync.id, number=1, rules=sync.rules, approval_id=approval.id, expires_at=m.now() + timedelta(days=365))
+    db.add(policy)
+    db.flush()
+    sync.policy_id, sync.state = policy.id, "active"
+    return {"policy_id": str(policy.id)}

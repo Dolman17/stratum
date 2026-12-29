@@ -23,7 +23,7 @@ from ..jobs import Permanent, Retry, enqueue, job, notify
 from ..services.clock import zone
 from ..services.ops import put_setting
 from . import google, microsoft
-from .base import Changed, ProviderError, Temporary, Uncertain, require
+from .base import AuthExpired, Changed, ProviderError, Temporary, Uncertain, require
 from .sync import _store_event, api_for
 
 ACTION = "calendar.write"
@@ -150,10 +150,11 @@ def matches(provider: str, fields: dict[str, Any], event: dict[str, Any]) -> boo
 
 
 def fingerprint(fields: dict[str, Any]) -> str:
-    return canonical_hash(fields)
+    """Spacing and empty details do not count, because providers change them."""
+    return canonical_hash(_plain("", fields))
 
 
-def _when(f: dict[str, Any]) -> str:
+def when(f: dict[str, Any]) -> str:
     if f["all_day"]:
         a, b = date.fromisoformat(f["start"]), date.fromisoformat(f["end"]) - timedelta(days=1)
         return f"{a.day} {a:%B %Y}, all day" if a == b else f"{a.day} {a:%B %Y} to {b.day} {b:%B %Y}, all day"
@@ -166,7 +167,7 @@ def _shown(f: dict[str, Any]) -> dict[str, Any]:
     if "availability" in f:
         out["availability"] = f["availability"].replace("_", " ")
     if "start" in f:
-        out["when"] = _when(f)
+        out["when"] = when(f)
     return out
 
 
@@ -207,7 +208,7 @@ def request(ctx: Ctx, body: ChangeIn) -> m.Approval:
             if account.provider == "microsoft" and "description" in fields and event.join_url:
                 raise conflict("keeps_meeting_link", "Changing this description would remove its online meeting link. Change it in Outlook")
             old, new = _shown({k: before[k] for k in fields}), _shown(fields)
-            summary |= {"event": f"{event.title}, {_when(before)}", "change": {k: {"from": old[k], "to": new[k]} for k in new}}
+            summary |= {"event": f"{event.title}, {when(before)}", "change": {k: {"from": old[k], "to": new[k]} for k in new}}
         guests = sorted(a for a in event.attendees if a != account.external_account)
         if (guests or event.organiser) and event.is_organiser is False:
             raise conflict("not_organiser", "Someone else organises this event. Answer or change it in your calendar")
@@ -238,15 +239,16 @@ def _enqueue(db: Session, box: m.Outbox) -> m.Job:
 
 
 # --- Copies -----------------------------------------------------------------------------------------------------
-def write_copy(db: Session, link: m.CalendarLink, action: Literal["create", "change", "delete"], fields: dict[str, Any]) -> m.Job:
-    """Queue one write to a copy. The caller has checked the approved policy and commits. Copies have no guests and no reminders."""
+def write_copy(db: Session, link: m.CalendarLink, action: Literal["create", "change", "delete"], fields: dict[str, Any], authority: dict[str, str], source_version: str | None = None) -> m.Job:
+    """Queue one write to a copy, by the approved policy or the approval of a deletion. Either is checked again before it is written. Copies have no guests and no reminders."""
     target = db.get(m.Calendar, link.target_calendar_id)
     assert target is not None
     provider = allowed(db, target).provider
     if action == "create" and provider == "google" and link.target_external_id is None:
         link.target_external_id = uuid.uuid4().hex
     data: dict[str, Any] = {"action": action, "calendar_id": str(target.id), "external_id": link.target_external_id, "label": link.label if action == "create" else None, "version": link.target_version,
-            "fields": fields, "guests": [], "quiet": True, "link_id": str(link.id)}  # fmt: skip
+            "fields": fields, "guests": [], "quiet": True, "link_id": str(link.id),
+            "authority": authority, "was": link.fingerprint, "wanted": fingerprint(fields) if fields else None, "source_version": source_version}  # fmt: skip
     box = m.Outbox(topic=ACTION, idempotency_key=f"{ACTION}:copy:{uuid.uuid4()}", payload=data)
     db.add(box)
     db.flush()
@@ -262,12 +264,15 @@ def deliver(db: Session, row: m.Job) -> dict[str, Any]:
     data = box.payload
     calendar = db.get(m.Calendar, uuid.UUID(data["calendar_id"]))
     assert calendar is not None
-    tried = box.attempts > 0
+    tried, looked = box.attempts > 0, False
     try:
         account = allowed(db, calendar)
         writer = _Writer({"google": google, "microsoft": microsoft}[account.provider], account.provider, api_for(db, account), calendar, data)
         done, event = writer.look(tried)
+        looked = True
         if not done:
+            if data["link_id"]:
+                _policy(db, data)
             box.attempts += 1
             box.state = "uncertain"  # Stays so if this process dies during the call.
             db.commit()
@@ -281,7 +286,7 @@ def deliver(db: Session, row: m.Job) -> dict[str, Any]:
             box.state, box.attempts = "pending", 0
         last = row.attempts >= row.max_attempts
         if last:
-            _problem(db, box, "was not confirmed. Check it" if box.state == "uncertain" else "could not be written", str(exc), "uncertain" if box.state == "uncertain" else "failed")
+            _problem(db, box, "was not confirmed. Check it" if box.state == "uncertain" else "could not be written", str(exc), "uncertain" if box.state == "uncertain" else "failed", exc)
         db.commit()
         raise Retry(str(exc), getattr(exc, "after", None) or 60) from exc
     except (ProviderError, ApiError) as exc:
@@ -289,17 +294,30 @@ def deliver(db: Session, row: m.Job) -> dict[str, Any]:
         box = db.get(m.Outbox, box.id, populate_existing=True)
         assert box is not None
         # An earlier attempt may have got through unless the provider has now said how the event stands.
-        doubt = tried and not isinstance(exc, Changed)
-        _problem(db, box, "was not confirmed. Check it" if doubt else "was not written", str(exc), "uncertain" if doubt else "failed")
+        doubt = tried and not isinstance(exc, Changed) and not (looked and isinstance(exc, ApiError))
+        _problem(db, box, "was not confirmed. Check it" if doubt else "was not written", str(exc), "uncertain" if doubt else "failed", exc)
         if isinstance(exc, Changed) and calendar.is_read:
             enqueue(db, "sync.calendar", {"account_id": str(calendar.account_id)})
         db.commit()
         raise Permanent(str(exc)) from exc
 
 
+def _sync() -> Any:
+    from . import calendar_sync
+
+    return calendar_sync
+
+
+def _policy(db: Session, data: dict[str, Any]) -> None:
+    link = db.get(m.CalendarLink, uuid.UUID(data["link_id"]))
+    assert link is not None
+    _sync().may_write(db, link, data)
+
+
 class _Writer:
     def __init__(self, provider: Any, name: str, api: Any, calendar: m.Calendar, data: dict[str, Any]):
         self.provider, self.name, self.api, self.calendar, self.data = provider, name, api, calendar, data
+        self.version = data["version"]
 
     def look(self, tried: bool) -> tuple[bool, dict[str, Any] | None]:
         """How the event stands before anything is written, and whether that already is what was asked for."""
@@ -319,7 +337,9 @@ class _Writer:
         assert found is not None
         if tried and d["action"] == "change" and matches(self.name, d["fields"], found):
             return True, found
-        if found["change_version"] != d["version"]:
+        if d.get("was") and fingerprint(current(found)) == d["was"]:
+            self.version = found["change_version"]  # Only the version was raised. The copy still is what Stratum wrote.
+        elif found["change_version"] != d["version"]:
             raise Changed("The event was changed in the meantime" + (unclear if tried else ". Nothing was written"))
         return False, found
 
@@ -328,8 +348,8 @@ class _Writer:
         if d["action"] == "create":
             return self.provider.create(self.api, self.calendar, d["external_id"], d["label"], d["fields"], d["quiet"])
         if d["action"] == "change":
-            return self.provider.change(self.api, self.calendar, d["external_id"], d["version"], d["fields"], guests)
-        self.provider.remove(self.api, self.calendar, d["external_id"], d["version"], guests)
+            return self.provider.change(self.api, self.calendar, d["external_id"], self.version, d["fields"], guests)
+        self.provider.remove(self.api, self.calendar, d["external_id"], self.version, guests)
         return None
 
 
@@ -343,6 +363,8 @@ def _finish(db: Session, box: m.Outbox, account: m.IntegrationAccount, calendar:
         link.target_version = event["change_version"] if event else None
         link.fingerprint = fingerprint(current(event)) if event else None
         link.state = "active" if event else "removed"
+        link.wanted, link.source_version, link.failures = data["wanted"], data["source_version"], 0
+        _sync().settle_link(db, link, "written")
     if external_id:
         _store_event(db, account, calendar, event or {"external_id": external_id, "status": "cancelled"})
     box.state, box.delivered_at = "delivered", m.now()
@@ -351,12 +373,27 @@ def _finish(db: Session, box: m.Outbox, account: m.IntegrationAccount, calendar:
     return {"written": data["action"]}
 
 
-def _problem(db: Session, box: m.Outbox, what: str, error: str, state: str) -> None:
+def _problem(db: Session, box: m.Outbox, what: str, error: str, state: str, exc: Exception | None = None) -> None:
     box.state = state
     box.payload = {**box.payload, "error": error[:300]}
     if box.payload["link_id"]:  # Shown with the synchronisation that it belongs to, not one by one.
         if link := db.get(m.CalendarLink, uuid.UUID(box.payload["link_id"])):
-            link.state = "held"
+            if state == "uncertain":
+                link.state = "held"
+                _sync().raise_conflict(db, "uncertain", link)
+                return
+            _sync().settle_link(db, link, "looked")
+            if not link.fingerprint:
+                link.state = "pending"  # There is no copy yet.
+            elif isinstance(exc, Changed):
+                link.state = "held"  # The next run looks at what happened to it.
+            elif link.state == "held":
+                link.state = "active"
+            if isinstance(exc, ProviderError) and not isinstance(exc, (Temporary, AuthExpired)):
+                link.failures += 1  # Tried again by the next runs, but not for ever.
+                if link.failures >= _sync().TRIES:
+                    link.state = "held"
+                    _sync().raise_conflict(db, "failed", link)
         return
     for uid in db.scalars(select(m.User.id).where(m.User.role == "owner", m.User.is_active)):
         notify(db, uid, "calendar", f"A calendar change {what}", "/settings/integrations", f"calendar-write:{uid}:{box.id}:{box.attempts}:{state}")

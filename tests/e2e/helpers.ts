@@ -25,7 +25,7 @@ export const dialog = (page: Page): Locator => page.getByRole("dialog");
 export const toast = (page: Page, text: string | RegExp) => expect(page.getByText(text).last()).toBeVisible();
 
 export const ROUTES = ["/", "/intake", "/advisory", "/cases", "/assignments", "/meetings", "/clients", "/documents", "/knowledge", "/knowledge?tab=research", "/knowledge?tab=notes", "/knowledge?tab=rates", "/time", "/cpd", "/ai?new=1", "/approvals", "/device",
-  ...["account", "desktop", "integrations", "ai", "archived", "system", "jobs", "schedules", "workflows", "people", "governance", "retention", "audit", "backups"].map((p) => `/settings/${p}`)];
+  ...["account", "desktop", "integrations", "calendar-sync", "ai", "archived", "system", "jobs", "schedules", "workflows", "people", "governance", "retention", "audit", "backups"].map((p) => `/settings/${p}`)];
 /** The screens that show one record, in the order that `details` returns their addresses. */
 export const DETAILS = ["message", "client", "meeting", "document", "source", "advisory matter", "case", "assignment", "case evidence", "case allegations", "case findings", "case documents", "case meetings", "case tasks", "case time"];
 export async function details(page: Page) {

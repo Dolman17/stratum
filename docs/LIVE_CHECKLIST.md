@@ -41,7 +41,7 @@ Before: a backup made today, `sudo /usr/local/sbin/stratum-storage-check` passes
 - [ ] A client-hosted meeting: the refusal is explained and manual import works
 
 ## Calendar accounts
-Stratum only reads at this stage. Nothing is written to any calendar.
+These checks only read. Nothing is written to any calendar.
 - [ ] A personal Microsoft account connects through its own application, and Microsoft Teams stays connected
 - [ ] A Google account connects with Calendar only, and Stratum never asks for its email
 - [ ] An account that already reads email still reads and sends email after Calendar only is connected for it
@@ -57,6 +57,10 @@ Until then, changing calendars is switched off, and nothing here can be tried.
 - [ ] An all-day event keeps its dates at Microsoft, also across a clock change
 - [ ] Moving one date of a series leaves the others alone
 - [ ] Google emails a guest only for an approved change. Note when Microsoft does
+- [ ] A trial run writes nothing, and its list matches both calendars
+- [ ] After approval, copies appear in both directions within a few minutes, and none comes back
+- [ ] A moved, a cancelled and a hand-edited event, and a deleted copy, each do what CALENDAR.md says
+- [ ] Synchronisation runs for more than seven days without a new sign-in
 - [ ] **Stop reading** hides the events, and Read brings them back
 - [ ] The next day, both accounts are still connected
 
