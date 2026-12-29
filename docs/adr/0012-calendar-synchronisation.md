@@ -32,3 +32,16 @@ Approved by the owner on 29 December 2026, to be built in stages. This record sa
 **Erased events leave a fingerprint** (SHA-256 of its IDs and, for a series, the original date. The title is never part of it), so that they do not return from this calendar or another one.
 
 **Only the owner sees the list of calendars.** They can hold several clients' events and private ones, so they belong to no client.
+
+## Writing
+**Off, in three places.** A setting that no screen can change yet, a mark on each test calendar, and the permission of the account. All three are checked when a change is prepared, when it is carried out, and just before it is written. The only settings are off and test. Real calendars will need a change to the code, which the owner approves as Stage 10.
+
+**The smallest permission.** Google is asked for `calendar.events.owned`, which covers only calendars that the account owns. Microsoft has no such choice for personal accounts, so Stratum itself refuses calendars that belong to others.
+
+**A change goes through the existing approvals and outbox.** The content is fixed when it is prepared, and its fingerprint is what is approved. It is removed from the outbox once the change is confirmed. The approval keeps its preview, like that of an email.
+
+**A lost reply is a question.** Google lets Stratum choose the ID of a new event, so a second attempt cannot make a second event. Microsoft gets a transaction ID and a hidden label, and Stratum searches for the label first. For a change, Stratum compares the event with what was asked for.
+
+**A newer version wins.** Google refuses a change if the event has moved on. For Microsoft, Stratum compares the version just before it writes. An edit in the moment between the two could still be overwritten, but only in the details that this change sets.
+
+**Links are records of their own.** A link joins one event to its one copy in a calendar, with the versions of both. The database refuses a second copy. If a copy cannot be written safely, its link is held, not retried for ever.

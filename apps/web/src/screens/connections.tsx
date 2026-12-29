@@ -67,7 +67,7 @@ function SetUp({ p }: { p: Provider }) {
   );
 }
 
-const SETS: Record<string, string> = { read: "Read only", send: "Read, and send approved email", write: "Read, and save approved files", transcripts: "Meeting transcripts", calendar: "Calendar only" };
+const SETS: Record<string, string> = { read: "Read only", send: "Read, and send approved email", write: "Read, and save approved files", transcripts: "Meeting transcripts", calendar: "Calendar only", calendar_write: "Calendar, read and change" };
 export function Connections() {
   const [params, setParams] = useSearchParams();
   const [runs, setRuns] = useState<string | null>(null);

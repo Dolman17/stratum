@@ -1,85 +1,15 @@
 """Reading events from Google and Microsoft calendars. Both are simulated, with made-up events, and keep their state between calls."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
-from urllib.parse import unquote
+from datetime import timedelta
 
 import httpx
 import pytest
+from fake_calendars import ME, NOON, Calendars, iso
 from stratum import models as m
 from stratum.jobs import enqueue
 
 PERSONAL = "microsoft_calendar"
-ME = "rowan@consultant.example"
-NOON = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
-
-
-def iso(t):
-    return t.isoformat().replace("+00:00", "Z")
-
-
-class Calendars:
-    """A provider with calendars. Google and Microsoft addresses are both answered from the same store."""
-
-    def __init__(self):
-        self.store, self.log, self.fault = {}, [], {}
-        self.changes, self.expired, self.page = [], False, 100
-
-    def put(self, cal, id_, days=1, **kw):
-        start = NOON + timedelta(days=days)
-        event = {"id": id_, "title": id_, "start": start, "end": start + timedelta(hours=1), "gone": False, "raw": {}, **kw}
-        self.store.setdefault(cal, {})[id_] = event
-        self.changes.append((cal, id_))
-        return event
-
-    def remove(self, cal, id_, forget=False):
-        self.store[cal][id_]["gone"] = True
-        if forget:
-            del self.store[cal][id_]
-        else:
-            self.changes.append((cal, id_))
-
-    def google(self, e):
-        if e["gone"]:
-            return {"id": e["id"], "status": "cancelled"}
-        return {"id": e["id"], "summary": e["title"], "etag": f'"{len(self.changes)}"', "iCalUID": f"{e['id']}@uid", "start": {"dateTime": iso(e["start"])}, "end": {"dateTime": iso(e["end"])}, **e["raw"]}
-
-    def microsoft(self, e):
-        at = lambda t: {"dateTime": t.strftime("%Y-%m-%dT%H:%M:%S.0000000"), "timeZone": "UTC"}  # noqa: E731
-        return {"id": e["id"], "subject": e["title"], "changeKey": str(len(self.changes)), "iCalUId": f"{e['id']}@uid", "start": at(e["start"]), "end": at(e["end"]), "isAllDay": False, "isCancelled": e["gone"],
-                "showAs": "busy", "sensitivity": "normal", "body": {"contentType": "text", "content": "notes"}, "responseStatus": {"response": "organizer"}, **e["raw"]}  # fmt: skip
-
-    def __call__(self, r):
-        path, q = unquote(r.url.raw_path.decode().split("?")[0]), r.url.params
-        self.log.append((r.method, r.url.host, path, dict(q), dict(r.headers)))
-        ok = lambda body, code=200: httpx.Response(code, json=body)  # noqa: E731
-        mine = "graph" in r.url.host
-        parts = path.split("/calendars/", 1)[1].split("/")
-        cal, rest = parts[0], parts[1:]
-        if cal == "primary":
-            cal = ME
-        if code := self.fault.get(cal):
-            return ok({}, code)
-        events = self.store.get(cal, {})
-        shape = self.microsoft if mine else self.google
-        if len(rest) == 2:
-            if code := self.fault.get(rest[1]):
-                return ok({}, code)
-            e = events.get(rest[1])
-            return ok(shape(e)) if e and not (mine and e["gone"]) else ok({}, 404)
-        if q.get("syncToken"):
-            if self.expired:
-                return ok({}, 410)
-            ids = dict.fromkeys(i for c, i in self.changes[int(q["syncToken"]) :] if c == cal)
-            return ok({"items": [shape(events[i]) for i in ids if i in events], "nextSyncToken": str(len(self.changes))})
-        a, b = (datetime.fromisoformat(q[k]) for k in (("startDateTime", "endDateTime") if mine else ("timeMin", "timeMax")))
-        rows = [shape(e) for e in events.values() if not e["gone"] and e["end"] > a and e["start"] < b]
-        n = int(q.get("$skip") or q.get("pageToken") or 0)
-        more = n + self.page < len(rows)
-        if mine:
-            link = str(r.url.copy_merge_params({"$skip": str(n + self.page)}))
-            return ok({"value": rows[n : n + self.page], **({"@odata.nextLink": link} if more else {})})
-        return ok({"items": rows[n : n + self.page], "timeZone": "Europe/London", **({"nextPageToken": str(n + self.page)} if more else {"nextSyncToken": str(len(self.changes))})})
 
 
 @pytest.fixture
@@ -309,7 +239,7 @@ def test_an_event_that_is_only_missing_from_the_list_is_not_treated_as_deleted(d
     read(home)
     e["start"] += timedelta(days=300)
     e["end"] += timedelta(days=300)
-    cal.changes.append(("ms", "moved"))  # Gives it a new version, as a provider does.
+    cal.touch("ms", e)  # Gives it a new version, as a provider does.
     next_day(db)
     read(home)
     db.expire_all()

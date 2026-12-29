@@ -25,7 +25,7 @@ NOT_SEARCHED = {
     "recording_chunks": "Parts of an upload", "ai_runs": "Costs and model names", "legal_holds": "A hold is about a matter and not a person",
 }  # fmt: skip
 TECHNICAL = {
-    "sha256", "pointer", "mime", "external_id", "external_thread_id", "recurring_event_id", "ical_uid", "change_version", "rfc_message_id", "message_id_header", "payload_hash", "context_hash", "content_hash", "input_hash",
+    "sha256", "pointer", "mime", "external_id", "external_thread_id", "recurring_event_id", "ical_uid", "change_version", "label", "rfc_message_id", "message_id_header", "payload_hash", "context_hash", "content_hash", "input_hash",
     "previous_hash", "hash", "expected_sha256", "upload_key", "dedupe_key", "origin_ref", "idempotency_key", "target_id", "action", "jurisdiction", "timezone", "model", "language",
     "calculation_version", "attachment_version_ids", "locator", "stage", "from_value", "to_value", "embedding_model", "warnings", "template_version", "join_url", "link", "task", "redacted_context",
 }  # fmt: skip

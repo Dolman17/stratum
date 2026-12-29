@@ -21,6 +21,7 @@
 | Model download replaced or altered | Fixed hosts, HTTPS, SHA-256 checked before use; models that run on ollama.com refused | `test_connections.py` |
 | Personal calendar access reaching client work accounts, or the reverse | Separate application, secret and token for each; an address in use by one connection cannot be taken by another; owner only; read-only permission | `test_calendar_accounts.py` |
 | A calendar fault mistaken for deletions, or an erased event that returns | Each missing event is checked by itself before it counts; fingerprints of erased events | `test_calendar_reading.py` |
+| A calendar changed without approval, written twice, or a newer edit overwritten | Off by default, and only marked test calendars; approval of the exact change; a look before every repeat; versions compared; other people's meetings refused | `test_calendar_writing.py` |
 | Windows app made to open a harmful address | Opens only the three providers' sign-in pages | `capture-core/src/host.rs` |
 | Secrets in logs | Redacting formatter; content is never logged | `test_security.py` |
 

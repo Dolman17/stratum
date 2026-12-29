@@ -67,6 +67,7 @@ class Calendar(Editable):
     access: Mapped[str] = choice("calendar_access", "owner", "writer", "reader", "free_busy")
     is_primary: Mapped[bool] = mapped_column(default=False)
     is_read: Mapped[bool] = mapped_column(default=False)  # Chosen by the owner. The main Google calendar always was.
+    is_test: Mapped[bool] = mapped_column(default=False)  # Holds only made-up events, so Stratum may write to it before sign-off.
     full_read_at: Mapped[datetime | None]
     missing_since: Mapped[datetime | None]
 
@@ -286,6 +287,24 @@ class CalendarEvent(Editable):
     my_response: Mapped[str | None] = choice("calendar_response", "needs_action", "accepted", "tentative", "declined", nullable=True)
     location: Mapped[str | None] = mapped_column(String(1000))
     description: Mapped[str | None] = mapped_column(Text)
+    is_organiser: Mapped[bool | None]
+    label: Mapped[str | None] = mapped_column(String(100), index=True)  # Put there by Stratum, this one or another.
+
+
+class CalendarLink(Editable):
+    """An event and the copy of it that Stratum made in another calendar. Holds IDs and fingerprints, never the content."""
+
+    __tablename__ = "calendar_links"
+    __table_args__ = (UniqueConstraint("source_calendar_id", "source_external_id", "target_calendar_id", name="uq_calendar_links_source"), UniqueConstraint("target_calendar_id", "target_external_id", name="uq_calendar_links_target"))
+    source_calendar_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calendars.id"))
+    source_external_id: Mapped[str] = mapped_column(String(500))
+    target_calendar_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calendars.id"))
+    target_external_id: Mapped[str | None] = mapped_column(String(500))  # Empty until the provider has confirmed the copy.
+    label: Mapped[str] = mapped_column(String(100), unique=True)
+    source_version: Mapped[str | None] = mapped_column(String(500))
+    target_version: Mapped[str | None] = mapped_column(String(500))
+    fingerprint: Mapped[str | None] = mapped_column(String(64))  # Of what was last written to the copy.
+    state: Mapped[str] = choice("calendar_link_state", "pending", "active", "removed", "held", default="pending")
 
 
 class CalendarErasure(Row):

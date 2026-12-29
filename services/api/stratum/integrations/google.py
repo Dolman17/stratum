@@ -10,21 +10,22 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .. import models as m
 from ..converter.core import html_text
-from .base import Api, CursorExpired, NotFound, OAuth
+from .base import Api, Conflict, CursorExpired, NotFound, OAuth
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
 SEND = "https://www.googleapis.com/auth/gmail.send"
 CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly"
 CALENDAR_LISTS = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+CALENDAR_WRITE = "https://www.googleapis.com/auth/calendar.events.owned"  # Only calendars that the account owns.
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 LISTS = "https://www.googleapis.com/calendar/v3/users/me/calendarList"
 CALENDARS = "https://www.googleapis.com/calendar/v3/calendars"
 
 OAUTH = OAuth(
     "google", "Google Workspace", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
-    {"read": [READ, CALENDAR], "send": [SEND], "calendar": [CALENDAR, CALENDAR_LISTS]},
+    {"read": [READ, CALENDAR], "send": [SEND], "calendar": [CALENDAR, CALENDAR_LISTS], "calendar_write": [CALENDAR, CALENDAR_LISTS, CALENDAR_WRITE]},
     {"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"},
-    {"mail_read": READ, "mail_send": SEND, "calendar_read": CALENDAR, "calendar_list": CALENDAR_LISTS},
+    {"mail_read": READ, "mail_send": SEND, "calendar_read": CALENDAR, "calendar_list": CALENDAR_LISTS, "calendar_write": CALENDAR_WRITE},
 )  # fmt: skip
 
 
@@ -120,6 +121,7 @@ def _when(value: dict[str, Any], fallback: str) -> tuple[datetime, bool]:
     return datetime(day.year, day.month, day.day, tzinfo=zone), True
 
 
+LABEL = "stratum"  # A private property, which guests do not get.
 RESPONSES = {"needsAction": "needs_action", "accepted": "accepted", "tentative": "tentative", "declined": "declined"}
 
 
@@ -148,6 +150,8 @@ def parse_event(e: dict[str, Any], fallback: str = "Europe/London") -> dict[str,
         "visibility": {"public": "public", "private": "private", "confidential": "private"}.get(e.get("visibility", ""), "default"),
         "my_response": next((RESPONSES.get(a.get("responseStatus", "")) for a in e.get("attendees", []) if a.get("self")), None),
         "location": (e.get("location") or "")[:1000] or None, "description": html_text(e["description"])[:20_000] or None if e.get("description") else None,
+        "is_organiser": bool((e.get("organizer") or {}).get("self")) if e.get("organizer") else None,
+        "label": ((e.get("extendedProperties") or {}).get("private") or {}).get(LABEL),
     }  # fmt: skip
 
 
@@ -171,3 +175,48 @@ def events(api: Api, calendar: m.Calendar, cursor: str | None, start: datetime, 
 
 def event(api: Api, calendar: m.Calendar, external_id: str) -> dict[str, Any]:
     return parse_event(api.get(f"{_events(calendar)}/{quote(external_id, safe='')}"), calendar.timezone or "Europe/London")
+
+
+# --- Writing ----------------------------------------------------------------------------------------------------
+def _body(fields: dict[str, Any], clear: bool) -> dict[str, Any]:
+    """Only the given fields. ``clear`` removes the other way of writing a time, for an event that becomes all-day or stops being so."""
+    names = {"title": "summary", "location": "location", "description": "description"}
+    out: dict[str, Any] = {names[k]: v or "" for k, v in fields.items() if k in names}
+    for key in ("start", "end"):
+        if key in fields:
+            other = ({"dateTime": None, "timeZone": None} if fields["all_day"] else {"date": None}) if clear else {}
+            out[key] = {"date": fields[key], **other} if fields["all_day"] else {"dateTime": fields[key], "timeZone": "Europe/London", **other}
+    if "availability" in fields:
+        out["transparency"] = "transparent" if fields["availability"] == "free" else "opaque"
+    if "private" in fields:
+        out["visibility"] = "private" if fields["private"] else "default"
+    return out
+
+
+def written(api: Api, calendar: m.Calendar, external_id: str, label: str | None = None) -> dict[str, Any] | None:
+    """The event as it is now, or nothing when it is not there."""
+    try:
+        return event(api, calendar, external_id)
+    except (NotFound, CursorExpired):
+        return None
+
+
+def create(api: Api, calendar: m.Calendar, external_id: str, label: str, fields: dict[str, Any], quiet: bool) -> dict[str, Any]:
+    body = {"id": external_id, **_body(fields, False), "extendedProperties": {"private": {LABEL: label}}, **({"reminders": {"useDefault": False}} if quiet else {})}
+    try:
+        reply = api.request("POST", _events(calendar), json=body, params={"sendUpdates": "none"}, mutating=True).json()
+    except Conflict:  # The ID was chosen here, so an earlier attempt arrived after all.
+        found = written(api, calendar, external_id)
+        if found and found.get("label") == label:
+            return found
+        raise
+    return parse_event(reply, calendar.timezone or "Europe/London")
+
+
+def change(api: Api, calendar: m.Calendar, external_id: str, version: str, fields: dict[str, Any], guests: bool) -> dict[str, Any]:
+    reply = api.request("PATCH", f"{_events(calendar)}/{quote(external_id, safe='')}", json=_body(fields, True), headers={"If-Match": version}, params={"sendUpdates": "all" if guests else "none"}, mutating=True)
+    return parse_event(reply.json(), calendar.timezone or "Europe/London")
+
+
+def remove(api: Api, calendar: m.Calendar, external_id: str, version: str, guests: bool) -> None:
+    api.request("DELETE", f"{_events(calendar)}/{quote(external_id, safe='')}", headers={"If-Match": version}, params={"sendUpdates": "all" if guests else "none"}, mutating=True)

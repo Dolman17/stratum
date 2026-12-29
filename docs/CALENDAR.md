@@ -8,7 +8,9 @@ How Stratum works with your calendars. The design and its reasons are in [ADR-00
 - The main Google calendar is read, as before. Any other calendar, Google or Microsoft, is read only after you choose **Read** beside it.
 - Events that you declined are left out of My Day and Meetings. A meeting that is in two calendars is shown once.
 
-**Not built yet:** the Calendar screen, and synchronisation between calendars. Stratum has no permission to change any calendar.
+**Built, but switched off:** creating, changing and deleting events. No screen or setting switches it on yet, and Stratum does not ask Google or Microsoft for permission to do it. It has been tested only with simulated calendars.
+
+**Not built yet:** the Calendar screen, and synchronisation between calendars.
 
 ## Connect a personal Microsoft account
 1. In **Settings, Connections**, beside Microsoft calendar (personal), choose **Set up** and follow the steps. The application must accept personal Microsoft accounts.
@@ -33,6 +35,23 @@ Stratum keeps the title, times, place, description, guests, meeting link, your r
 
 **Permanently removed events.** When you permanently remove a meeting record, its calendar entry goes from every calendar in Stratum and does not come back. The event itself stays in your Google or Microsoft calendar. Delete it there too.
 
+## How a change is made
+This describes the part that is switched off.
+
+1. You see the exact change first: the account, the calendar, what is there now, what it becomes, and every guest who is emailed. Your approval covers that change only, and works once.
+2. Stratum looks at the event again just before it writes. If the event has changed since you saw it, nothing is written.
+3. If the reply is lost, Stratum looks for the result before it tries again, so that no event is made twice. If it still cannot tell, it says so and lets you check again.
+
+Even when it is switched on, Stratum refuses:
+- a calendar that is not marked as a test calendar
+- a calendar that belongs to someone else, even if they let you edit it
+- a meeting that someone else organises
+- a new description for a Microsoft event with an online meeting, because that would remove the link
+
+In a repeating event, only the chosen date changes. Google is told whether to email guests. Microsoft decides for itself, so expect it to email them.
+
+Stratum puts a hidden label on each event that it makes. This is how it finds the event after a lost reply, and how it keeps its own copies out of My Day and Meetings.
+
 ## Problems
 | What you see | What to do |
 |---|---|
@@ -44,4 +63,4 @@ Stratum keeps the title, times, place, description, guests, meeting link, your r
 ## Going back to an earlier version
 The earlier version cannot use a personal Microsoft account. If the database itself is taken back, that account is disconnected and the lists of calendars are removed. Connect it again after the next upgrade. Email, Teams and Dropbox are not affected.
 
-Taking the database back also removes the events of every calendar except the main Google one. They are read again after the next upgrade. Meeting records stay, but lose their link to those events. The fingerprints of permanently removed events are lost, so those events could return. The safest way back is the backup that the upgrade makes.
+Taking the database back also removes the events of every calendar except the main Google one. They are read again after the next upgrade. Meeting records stay, but lose their link to those events. The record of which events are copies is lost as well, so do this only while changing calendars has never been switched on. The fingerprints of permanently removed events are lost, so those events could return. The safest way back is the backup that the upgrade makes.

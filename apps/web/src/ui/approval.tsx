@@ -8,6 +8,7 @@ import { Act, Btn, Dialog, Facts, Load, Note, Status } from "./kit";
 const ACTIONS: Record<string, { ask: string; go: string; done: string }> = {
   "email.send": { ask: "Send this email", go: "Send now", done: "Email queued for sending" }, "document.publish": { ask: "Publish this file to Dropbox", go: "Publish now", done: "Publishing" },
   "ai.disclose": { ask: "Send this text to an outside AI provider", go: "Send to provider", done: "Sent to the provider" }, "retention.purge": { ask: "Permanently remove these records", go: "Remove now", done: "Records removed" },
+  "calendar.write": { ask: "Change your calendar", go: "Change it now", done: "Calendar change queued" },
   "record.erase": { ask: "Permanently remove this record", go: "Remove now", done: "Permanently removed" },
 };
 export const actionName = (a: string) => ACTIONS[a]?.ask ?? label(a.replace(".", " "));
