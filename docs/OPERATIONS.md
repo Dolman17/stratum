@@ -92,7 +92,7 @@ The image uses CUDA 12. Do not move it to CUDA 13. Without the card everything s
 ## Connect other services
 Everything here is in the app, in a browser or on Windows. Only the owner can do it.
 
-**Google, Dropbox and Microsoft Teams: Settings, Connections.**
+**Google, Dropbox, Microsoft Teams and a personal Microsoft calendar: Settings, Connections.**
 1. Choose **Set up**. The page lists each step on the provider's site, with links, and the return address to copy.
 2. Paste the client ID and secret, and save.
 3. Choose **Connect**. The Windows app opens your normal browser, because Google does not allow sign-in inside an app's own window. Approve there, then go back to Stratum. The page updates by itself.
@@ -102,10 +102,13 @@ Permissions that Stratum asks for:
 | Service | Reading | Only if you choose it |
 |---|---|---|
 | Google | `gmail.readonly`, `calendar.events.readonly` | `gmail.send` |
+| Google, calendar only | `calendar.events.readonly`, `calendar.calendarlist.readonly` | |
 | Dropbox | `account_info.read`, `files.metadata.read`, `files.content.read` | `files.content.write` |
 | Microsoft | `offline_access`, `User.Read`, `OnlineMeetings.Read`, `OnlineMeetingTranscript.Read.All` (needs an administrator) | |
+| Microsoft calendar (personal) | `offline_access`, `User.Read`, `Calendars.Read` | |
 
-- While a Google app is in testing, Google ends access after seven days and you connect again.
+- While a Google app is in testing, Google ends access after seven days and you connect again. Publishing the app avoids this.
+- For calendars, see [CALENDAR.md](CALENDAR.md).
 - For Dropbox, then map each client's folder on the client's page. Stratum reads nothing outside those folders.
 - When a client hosts a Teams meeting, their settings usually refuse you. Stratum says so, and you import the transcript or your own recording.
 - If you change to a different application, connect your account again.

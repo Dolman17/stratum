@@ -7,7 +7,7 @@ import html
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
@@ -32,6 +32,7 @@ from .intake import ApprovalOut
 
 router = APIRouter()
 AccountOut = read_schema(m.IntegrationAccount)
+CalendarOut = read_schema(m.Calendar)
 RunOut = read_schema(m.SyncRun)
 JobOut = read_schema(m.Job, exclude=("payload", "checkpoint", "idempotency_key"), name="JobDetail")
 AuditOut = read_schema(m.AuditEvent)
@@ -49,6 +50,7 @@ class ProviderOut(BaseModel):
     client_id: str | None
     tenant: str | None
     saved_at: datetime | None
+    secret_expires_on: date | None = None
     redirect_uri: str
     scope_sets: dict[str, list[str]]
     accounts: list[AccountOut]  # type: ignore[valid-type]
@@ -57,11 +59,11 @@ class ProviderOut(BaseModel):
 @router.get("/integrations", response_model=list[ProviderOut], tags=["integrations"])
 def integrations(ctx: Owner):
     out = []
-    for name in sync.STREAMS:
+    for name in sync.CONNECTIONS:
         o = sync.oauth_for(name)
-        rows = ctx.db.scalars(select(m.IntegrationAccount).where(m.IntegrationAccount.provider == name, m.IntegrationAccount.archived_at.is_(None))).all()
+        rows = ctx.db.scalars(select(m.IntegrationAccount).where(m.IntegrationAccount.provider == o.provider, m.IntegrationAccount.application.is_not_distinct_from(o.application), m.IntegrationAccount.archived_at.is_(None))).all()
         client = connections.oauth_client(name)
-        out.append({"provider": name, "label": o.label, "configured": client.source is not None, "source": client.source, "client_id": client.client_id, "tenant": client.tenant, "saved_at": client.saved_at, "redirect_uri": o.redirect_uri, "scope_sets": o.scope_sets, "accounts": rows})
+        out.append({"provider": name, "label": o.label, "configured": client.source is not None, "source": client.source, "client_id": client.client_id, "tenant": client.tenant, "saved_at": client.saved_at, "secret_expires_on": client.secret_expires_on, "redirect_uri": o.redirect_uri, "scope_sets": o.scope_sets, "accounts": rows})
     return out
 
 
@@ -69,11 +71,12 @@ class SetupIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     client_id: str = Field(min_length=1, max_length=300, pattern=r"^[\x21-\x7e]+$")
     client_secret: str | None = Field(None, min_length=1, max_length=1000, description="Leave out to keep the saved one")
-    tenant: str | None = Field(None, max_length=100, description="Microsoft only")
+    tenant: str | None = Field(None, max_length=100, description="Microsoft Teams only")
+    secret_expires_on: date | None = Field(None, description="The last day of the client secret, for a reminder. Leave out to keep the saved one")
 
 
 def _known(provider: str) -> str:
-    if provider not in sync.STREAMS:
+    if provider not in sync.CONNECTIONS:
         raise invalid("Choose a listed provider", provider="Unknown")
     return provider
 
@@ -81,7 +84,9 @@ def _known(provider: str) -> str:
 @router.put("/integrations/{provider}/setup", status_code=204, tags=["integrations"])
 def save_setup(provider: str, body: SetupIn, ctx: Owner) -> None:
     """The secret is stored encrypted. It can be replaced or removed, but not read back."""
-    connections.save_oauth_client(ctx.db, _known(provider), body.client_id, body.client_secret, body.tenant)
+    before = connections.oauth_client(_known(provider)).secret_expires_on
+    ends = before if "secret_expires_on" not in body.model_fields_set else str(body.secret_expires_on) if body.secret_expires_on else None
+    connections.save_oauth_client(ctx.db, _known(provider), body.client_id, body.client_secret, body.tenant, ends)
     ctx.audit("integration.setup_saved", None, details={"provider": provider, "client_id": body.client_id, "secret_replaced": body.client_secret is not None})
     ctx.db.commit()
 
@@ -132,9 +137,10 @@ def callback(request: Request, db: Db, state: str = "", code: str = "", error: s
     oauth = sync.oauth_for(provider)
     try:
         tokens = base.exchange(db, oauth, row, code, verifier)
-        probe = m.IntegrationAccount(provider=provider, external_account="", status="connected")
+        scopes = base.granted(tokens)
+        probe = m.IntegrationAccount(provider=oauth.provider, application=oauth.application, external_account="", status="connected", capabilities={k: v in scopes for k, v in oauth.capabilities.items()})
         probe.token, probe.token_expires_at = encrypt_json({"access_token": tokens["access_token"], "refresh_token": None}), m.now() + timedelta(minutes=30)
-        account = base.save_account(db, oauth, tokens, IDENTITY[provider](base.Api(db, oauth, probe)))
+        account = base.save_account(db, oauth, tokens, IDENTITY[oauth.provider](base.Api(db, oauth, probe)))
     except (base.ProviderError, KeyError) as exc:
         db.rollback()
         return back(error=str(exc) if isinstance(exc, base.ProviderError) else "The provider sent an unexpected reply")
@@ -186,6 +192,13 @@ def disconnect(id: uuid.UUID, ctx: Owner):
 def runs(id: uuid.UUID, ctx: Owner):
     ctx.get(m.IntegrationAccount, id)
     return ctx.db.scalars(select(m.SyncRun).where(m.SyncRun.account_id == id).order_by(m.SyncRun.created_at.desc()).limit(50)).all()
+
+
+@router.get("/calendars", response_model=list[CalendarOut], tags=["integrations"])
+def calendars(ctx: Owner):
+    """The calendars of every connected account, as last listed by its provider."""
+    C, A = m.Calendar, m.IntegrationAccount
+    return ctx.db.scalars(select(C).join(A, A.id == C.account_id).where(A.status != "disconnected", A.archived_at.is_(None)).order_by(A.created_at, C.is_primary.desc(), C.name)).all()
 
 
 @router.get("/integrations/crm", tags=["integrations"])

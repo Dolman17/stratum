@@ -6,6 +6,7 @@ import base64
 import ipaddress
 import re
 import socket
+from datetime import date
 from typing import Any, Literal, NamedTuple
 from urllib.parse import urlsplit
 
@@ -30,6 +31,7 @@ class Client(NamedTuple):
     source: Literal["app", "server"] | None
     saved_at: str | None = None
     tenant: str | None = None
+    secret_expires_on: str | None = None
 
 
 def _stored(name: str) -> dict[str, Any]:
@@ -61,7 +63,14 @@ def _forget(db: Session, name: str) -> None:
 
 
 # --- Google, Dropbox and Microsoft applications ------------------------------------------------------------------
+# A personal Microsoft account cannot use the application and tenant that read Teams transcripts, so calendars have their own.
+# Accounts remember it in ``application``; empty means the provider's usual one.
+PERSONAL_CALENDAR = "microsoft_calendar"
+
+
 def _from_server(provider: str) -> Client:
+    if provider == PERSONAL_CALENDAR:
+        return Client(None, None, None, None, "consumers")
     s = get_settings()
     client_id, secret = getattr(s, f"{provider}_client_id") or None, getattr(s, f"{provider}_client_secret")
     return Client(client_id, secret, "server" if client_id and secret else None, None, s.microsoft_tenant if provider == "microsoft" else None)
@@ -69,18 +78,20 @@ def _from_server(provider: str) -> Client:
 
 def oauth_client(provider: str) -> Client:
     if value := _stored(provider):
-        return Client(value["client_id"], _open(value), "app", value["saved_at"], value.get("tenant"))
+        return Client(value["client_id"], _open(value), "app", value["saved_at"], value.get("tenant"), value.get("secret_expires_on"))
     return _from_server(provider)
 
 
 def _signed_in_with_another(db: Session, provider: str) -> None:
     """A provider's tokens belong to one application, so accounts connected through another one stop working."""
-    rows = db.scalars(select(m.IntegrationAccount).where(m.IntegrationAccount.provider == provider, m.IntegrationAccount.status != "disconnected"))
+    A = m.IntegrationAccount
+    used = A.application == provider if provider == PERSONAL_CALENDAR else (A.provider == provider) & A.application.is_(None)
+    rows = db.scalars(select(A).where(used, A.status != "disconnected"))
     for row in rows:
         row.status, row.last_error = "expired", "The application behind this connection has changed. Connect again"
 
 
-def save_oauth_client(db: Session, provider: str, client_id: str, secret: str | None, tenant: str | None) -> None:
+def save_oauth_client(db: Session, provider: str, client_id: str, secret: str | None, tenant: str | None, secret_expires_on: str | None = None) -> None:
     before = oauth_client(provider)
     if not secret and not (before.source == "app" and before.client_id == client_id):
         raise invalid("Enter the client secret", client_secret="Paste the secret that belongs to this client ID")  # noqa: S106
@@ -89,8 +100,8 @@ def save_oauth_client(db: Session, provider: str, client_id: str, secret: str | 
         if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]|\.(?!\.)){0,98}[A-Za-z0-9]", tenant):
             raise invalid("Check the tenant", tenant="Enter a tenant ID or a domain, such as example.com")
     else:
-        tenant = None
-    _save(db, provider, secret, client_id=client_id, tenant=tenant)
+        tenant = "consumers" if provider == PERSONAL_CALENDAR else None
+    _save(db, provider, secret, client_id=client_id, tenant=tenant, secret_expires_on=secret_expires_on)
     if before.client_id != client_id or before.tenant != tenant:
         _signed_in_with_another(db, provider)
 
@@ -100,6 +111,12 @@ def forget_oauth_client(db: Session, provider: str) -> None:
     _forget(db, provider)
     if before.client_id != after.client_id:
         _signed_in_with_another(db, provider)
+
+
+def secrets_ending(db: Session) -> list[tuple[str, date]]:
+    """Connections whose client secret has a known last day."""
+    rows = db.scalars(select(m.Setting).where(m.Setting.key.like("connection:%"), m.Setting.value["secret_expires_on"].astext.is_not(None)))
+    return [(row.key.removeprefix("connection:"), date.fromisoformat(row.value["secret_expires_on"])) for row in rows]
 
 
 # --- AI keys -----------------------------------------------------------------------------------------------------

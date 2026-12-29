@@ -106,10 +106,16 @@ class OAuth:
     scope_sets: dict[str, list[str]]
     extra: dict[str, str] = field(default_factory=dict)
     capabilities: dict[str, str] = field(default_factory=dict)
+    application: str | None = None  # Set when it is not the provider's usual application.
+
+    @property
+    def key(self) -> str:
+        """The name of this connection in Settings and in addresses."""
+        return self.application or self.provider
 
     @property
     def credentials(self) -> tuple[str | None, SecretStr | None]:
-        client = connections.oauth_client(self.provider)
+        client = connections.oauth_client(self.key)
         return client.client_id, client.secret
 
     @property
@@ -133,7 +139,7 @@ def start(db: Session, oauth: OAuth, scope_set: str, user_id: uuid.UUID, desktop
     # The prefix is covered by the stored hash. It says where to send the person afterwards.
     state, verifier = (FROM_APP if desktop else "") + secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     scopes = oauth.scope_sets[scope_set]
-    db.add(m.OAuthState(state_hash=token_hash(state), provider=oauth.provider, verifier=encrypt_bytes(verifier.encode()), scopes=scopes, user_id=user_id, expires_at=m.now() + timedelta(minutes=10)))
+    db.add(m.OAuthState(state_hash=token_hash(state), provider=oauth.key, verifier=encrypt_bytes(verifier.encode()), scopes=scopes, user_id=user_id, expires_at=m.now() + timedelta(minutes=10)))
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     query = {
         "client_id": client_id, "redirect_uri": oauth.redirect_uri, "response_type": "code", "scope": " ".join(scopes), "state": state,
@@ -163,17 +169,25 @@ def exchange(db: Session, oauth: OAuth, state_row: m.OAuthState, code: str, veri
     return _token_request(oauth, {"grant_type": "authorization_code", "code": code, "redirect_uri": oauth.redirect_uri, "code_verifier": verifier})
 
 
+def granted(tokens: dict[str, Any]) -> list[str]:
+    """The permissions that were given. Microsoft writes some of them in full, as addresses, and some not."""
+    given = tokens.get("scope") or ""
+    return sorted({s.removeprefix("https://graph.microsoft.com/") for s in (given.split() if isinstance(given, str) else given)})
+
+
 def save_account(db: Session, oauth: OAuth, tokens: dict[str, Any], external_account: str) -> m.IntegrationAccount:
     row = db.scalar(select(m.IntegrationAccount).where(m.IntegrationAccount.provider == oauth.provider, m.IntegrationAccount.external_account == external_account))
     if row is None:
         row = m.IntegrationAccount(provider=oauth.provider, external_account=external_account)
         db.add(row)
+    elif row.application != oauth.application and row.status != "disconnected":
+        raise Conflict(f"{external_account} is already in use by another connection on this page. Disconnect it there before you connect it as {oauth.label}")
+    row.application = oauth.application
     previous = decrypt_json(row.token) if row.token else {}
     refresh = tokens.get("refresh_token") or previous.get("refresh_token")
     row.token = encrypt_json({"access_token": tokens["access_token"], "refresh_token": refresh})
     row.token_expires_at = m.now() + timedelta(seconds=int(tokens.get("expires_in", 3600)))
-    granted = tokens.get("scope", "")
-    row.scopes = sorted(set(granted.split() if isinstance(granted, str) else granted))
+    row.scopes = granted(tokens)
     row.status, row.last_error, row.archived_at = "connected", None, None
     row.capabilities = {name: scope in row.scopes for name, scope in oauth.capabilities.items()}
     db.flush()
@@ -225,7 +239,8 @@ class Api:
         return check(reply, self.oauth.label)
 
     def get(self, url: str, **params: Any) -> dict[str, Any]:
-        return self.request("GET", url, params={k: v for k, v in params.items() if v is not None}).json()
+        # None, not an empty set: httpx takes an empty set to mean "remove the query", which breaks links to a next page.
+        return self.request("GET", url, params={k: v for k, v in params.items() if v is not None} or None).json()
 
     def post(self, url: str, body: Any = None, mutating: bool = False) -> dict[str, Any]:
         return self.request("POST", url, json=body, mutating=mutating).json()
