@@ -82,13 +82,16 @@ test("the personal Microsoft calendar has its own steps, no tenant to choose, an
 test("a calendar-only account lists its calendars and offers nothing about email", async () => {
   rows = [{ ...google, accounts: [home] }];
   calendars = [
-    { id: "1", account_id: "h", name: "Rowan", access: "owner", is_primary: true, missing_since: null },
-    { id: "2", account_id: "h", name: "Club", access: "reader", is_primary: false, missing_since: "2026-01-15T09:00:00Z" },
+    { id: "1", account_id: "h", name: "Rowan", version: 3, access: "owner", is_read: true, is_primary: true, missing_since: null },
+    { id: "2", account_id: "h", name: "Club", version: 1, is_read: false, access: "reader", is_primary: false, missing_since: "2026-01-15T09:00:00Z" },
     { id: "3", account_id: "other", name: "Someone else", access: "owner", is_primary: true, missing_since: null },
   ];
   show();
   expect(await screen.findByText("Rowan (main calendar)")).toBeVisible();
-  expect(screen.getByText("Yours")).toBeVisible();
+  expect(screen.getByText("Yours, read by Stratum")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Read Club" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Stop reading Rowan" }));
+  await waitFor(() => expect(sent).toEqual([{ method: "PATCH", url: expect.stringContaining("/calendars/1"), body: { is_read: false } }]));
   expect(screen.getByText(/No longer listed since/)).toBeVisible();
   expect(screen.queryByText("Someone else")).toBeNull();
   expect(screen.queryByRole("button", { name: "Choose labels" })).toBeNull();

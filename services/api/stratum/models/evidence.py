@@ -66,6 +66,8 @@ class Calendar(Editable):
     timezone: Mapped[str | None] = mapped_column(String(60))
     access: Mapped[str] = choice("calendar_access", "owner", "writer", "reader", "free_busy")
     is_primary: Mapped[bool] = mapped_column(default=False)
+    is_read: Mapped[bool] = mapped_column(default=False)  # Chosen by the owner. The main Google calendar always was.
+    full_read_at: Mapped[datetime | None]
     missing_since: Mapped[datetime | None]
 
 
@@ -257,10 +259,12 @@ class OutboundDraft(Editable):
 
 class CalendarEvent(Editable):
     __tablename__ = "calendar_events"
-    __table_args__ = (UniqueConstraint("account_id", "external_id"), same_client("matter_id", "matters"))
+    # Providers make an ID unique only within one calendar.
+    __table_args__ = (UniqueConstraint("calendar_id", "external_id"), same_client("matter_id", "matters"))
     client_id: Mapped[uuid.UUID | None] = client_id(True)
     matter_id: Mapped[uuid.UUID | None] = matter_id()
     account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("integration_accounts.id"))
+    calendar_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("calendars.id"))
     external_id: Mapped[str] = mapped_column(String(500))
     recurring_event_id: Mapped[str | None] = mapped_column(String(500))
     title: Mapped[str] = mapped_column(String(500), default="")
@@ -272,6 +276,23 @@ class CalendarEvent(Editable):
     attendees: Mapped[list[str]] = mapped_column(default=list)
     join_url: Mapped[str | None] = mapped_column(String(2000))
     status: Mapped[str] = choice("calendar_status", "confirmed", "tentative", "cancelled", default="confirmed")
+    ical_uid: Mapped[str | None] = mapped_column(String(1000), index=True)  # The same in every calendar that holds the meeting, and for every date of a series.
+    original_start: Mapped[datetime | None]  # Tells the dates of a series apart, also after one has moved.
+    change_version: Mapped[str | None] = mapped_column(String(500))
+    start_date: Mapped[date | None]  # All-day events only. Dates cannot move when the clocks change.
+    end_date: Mapped[date | None]  # The day after the last one, as both providers count.
+    availability: Mapped[str] = choice("calendar_availability", "free", "tentative", "busy", "out_of_office", "working_elsewhere", default="busy")
+    visibility: Mapped[str] = choice("calendar_visibility", "default", "public", "private", default="default")
+    my_response: Mapped[str | None] = choice("calendar_response", "needs_action", "accepted", "tentative", "declined", nullable=True)
+    location: Mapped[str | None] = mapped_column(String(1000))
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class CalendarErasure(Row):
+    """A fingerprint of an event that was permanently removed, so that reading the calendar again does not bring it back."""
+
+    __tablename__ = "calendar_erasures"
+    key: Mapped[str] = mapped_column(String(64), unique=True)
 
 
 class Meeting(Editable):

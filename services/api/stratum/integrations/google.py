@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .. import models as m
+from ..converter.core import html_text
 from .base import Api, CursorExpired, NotFound, OAuth
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
@@ -15,7 +18,7 @@ CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly"
 CALENDAR_LISTS = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 LISTS = "https://www.googleapis.com/calendar/v3/users/me/calendarList"
-EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+CALENDARS = "https://www.googleapis.com/calendar/v3/calendars"
 
 OAUTH = OAuth(
     "google", "Google Workspace", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
@@ -117,6 +120,9 @@ def _when(value: dict[str, Any], fallback: str) -> tuple[datetime, bool]:
     return datetime(day.year, day.month, day.day, tzinfo=zone), True
 
 
+RESPONSES = {"needsAction": "needs_action", "accepted": "accepted", "tentative": "tentative", "declined": "declined"}
+
+
 def parse_event(e: dict[str, Any], fallback: str = "Europe/London") -> dict[str, Any]:
     if e.get("status") == "cancelled" and "start" not in e:
         return {"external_id": e["id"], "status": "cancelled"}
@@ -136,21 +142,32 @@ def parse_event(e: dict[str, Any], fallback: str = "Europe/London") -> dict[str,
         "ends_at": ends, "timezone": e["start"].get("timeZone") or fallback, "all_day": all_day, "organiser": (e.get("organizer") or {}).get("email"),
         "attendees": [a["email"].lower() for a in e.get("attendees", []) if a.get("email")][:200], "join_url": join,
         "status": e.get("status", "confirmed") if e.get("status") in ("confirmed", "tentative", "cancelled") else "confirmed",
+        "ical_uid": e.get("iCalUID"), "original_start": _when(e["originalStartTime"], fallback)[0] if e.get("originalStartTime") else None, "change_version": e.get("etag"),
+        "start_date": date.fromisoformat(e["start"]["date"]) if all_day else None, "end_date": date.fromisoformat(e.get("end", e["start"])["date"]) if all_day else None,
+        "availability": "out_of_office" if e.get("eventType") == "outOfOffice" else "free" if e.get("transparency") == "transparent" else "busy",
+        "visibility": {"public": "public", "private": "private", "confidential": "private"}.get(e.get("visibility", ""), "default"),
+        "my_response": next((RESPONSES.get(a.get("responseStatus", "")) for a in e.get("attendees", []) if a.get("self")), None),
+        "location": (e.get("location") or "")[:1000] or None, "description": html_text(e["description"])[:20_000] or None if e.get("description") else None,
     }  # fmt: skip
 
 
-def events(api: Api, cursor: str | None, now: datetime) -> tuple[list[dict[str, Any]], str | None]:
-    """Recurring events arrive expanded, so moved and cancelled occurrences keep their own identity."""
+def _events(calendar: m.Calendar) -> str:
+    return f"{CALENDARS}/{'primary' if calendar.is_primary else quote(calendar.external_id, safe='')}/events"
+
+
+def events(api: Api, calendar: m.Calendar, cursor: str | None, start: datetime, end: datetime) -> tuple[list[dict[str, Any]], str | None]:
+    """Recurring events arrive expanded, so moved and cancelled occurrences keep their own identity. With a cursor, only what has changed."""
     out: list[dict[str, Any]] = []
     page = None
     params: dict[str, Any] = {"singleEvents": "true", "maxResults": 250}
-    if cursor:
-        params["syncToken"] = cursor
-    else:
-        params.update(timeMin=(now - timedelta(days=30)).isoformat(), timeMax=(now + timedelta(days=180)).isoformat())
+    params |= {"syncToken": cursor} if cursor else {"timeMin": start.isoformat(), "timeMax": end.isoformat()}
     while True:
-        data = api.get(EVENTS, pageToken=page, **params)
+        data = api.get(_events(calendar), pageToken=page, **params)
         out += [parse_event(e, data.get("timeZone", "Europe/London")) for e in data.get("items", [])]
         page = data.get("nextPageToken")
         if not page:
             return out, data.get("nextSyncToken")
+
+
+def event(api: Api, calendar: m.Calendar, external_id: str) -> dict[str, Any]:
+    return parse_event(api.get(f"{_events(calendar)}/{quote(external_id, safe='')}"), calendar.timezone or "Europe/London")

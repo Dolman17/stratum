@@ -3818,6 +3818,40 @@
       "title": "Attendees",
       "type": "array"
      },
+     "availability": {
+      "enum": [
+       "free",
+       "tentative",
+       "busy",
+       "out_of_office",
+       "working_elsewhere"
+      ],
+      "title": "Availability",
+      "type": "string"
+     },
+     "calendar_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar Id"
+     },
+     "change_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Change Version"
+     },
      "client_id": {
       "anyOf": [
        {
@@ -3835,6 +3869,29 @@
       "title": "Created At",
       "type": "string"
      },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "end_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End Date"
+     },
      "ends_at": {
       "format": "date-time",
       "title": "Ends At",
@@ -3843,6 +3900,17 @@
      "external_id": {
       "title": "External Id",
       "type": "string"
+     },
+     "ical_uid": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ical Uid"
      },
      "id": {
       "format": "uuid",
@@ -3860,6 +3928,17 @@
       ],
       "title": "Join Url"
      },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     },
      "matter_id": {
       "anyOf": [
        {
@@ -3872,6 +3951,23 @@
       ],
       "title": "Matter Id"
      },
+     "my_response": {
+      "anyOf": [
+       {
+        "enum": [
+         "needs_action",
+         "accepted",
+         "tentative",
+         "declined"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "My Response"
+     },
      "organiser": {
       "anyOf": [
        {
@@ -3883,6 +3979,18 @@
       ],
       "title": "Organiser"
      },
+     "original_start": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Original Start"
+     },
      "recurring_event_id": {
       "anyOf": [
        {
@@ -3893,6 +4001,18 @@
        }
       ],
       "title": "Recurring Event Id"
+     },
+     "start_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Date"
      },
      "starts_at": {
       "format": "date-time",
@@ -3924,6 +4044,15 @@
      "version": {
       "title": "Version",
       "type": "integer"
+     },
+     "visibility": {
+      "enum": [
+       "default",
+       "public",
+       "private"
+      ],
+      "title": "Visibility",
+      "type": "string"
      }
     },
     "required": [
@@ -3935,12 +4064,28 @@
      "all_day",
      "attendees",
      "status",
+     "availability",
+     "visibility",
      "updated_at",
      "version",
      "id",
      "created_at"
     ],
     "title": "CalendarEventOut",
+    "type": "object"
+   },
+   "CalendarIn": {
+    "additionalProperties": false,
+    "properties": {
+     "is_read": {
+      "title": "Is Read",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "is_read"
+    ],
+    "title": "CalendarIn",
     "type": "object"
    },
    "CalendarOut": {
@@ -3992,6 +4137,18 @@
       "title": "External Id",
       "type": "string"
      },
+     "full_read_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Full Read At"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -3999,6 +4156,10 @@
      },
      "is_primary": {
       "title": "Is Primary",
+      "type": "boolean"
+     },
+     "is_read": {
+      "title": "Is Read",
       "type": "boolean"
      },
      "missing_since": {
@@ -4044,6 +4205,7 @@
      "name",
      "access",
      "is_primary",
+     "is_read",
      "updated_at",
      "version",
      "id",
@@ -32257,6 +32419,136 @@
      }
     },
     "summary": "Calendars",
+    "tags": [
+     "integrations"
+    ]
+   }
+  },
+  "/api/v1/calendars/{id}": {
+   "patch": {
+    "description": "Read this calendar's events or stop. Stopping hides the events already read and deletes nothing.",
+    "operationId": "choose_calendar_api_v1_calendars__id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "If-Match",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "If-Match"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CalendarIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CalendarOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Choose Calendar",
     "tags": [
      "integrations"
     ]

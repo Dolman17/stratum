@@ -1101,6 +1101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendars/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Choose Calendar
+         * @description Read this calendar's events or stop. Stopping hides the events already read and deletes nothing.
+         */
+        patch: operations["choose_calendar_api_v1_calendars__id__patch"];
+        trace?: never;
+    };
     "/api/v1/captures": {
         parameters: {
             query?: never;
@@ -6713,6 +6733,15 @@ export interface components {
             archived_at?: string | null;
             /** Attendees */
             attendees: string[];
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "free" | "tentative" | "busy" | "out_of_office" | "working_elsewhere";
+            /** Calendar Id */
+            calendar_id?: string | null;
+            /** Change Version */
+            change_version?: string | null;
             /** Client Id */
             client_id?: string | null;
             /**
@@ -6720,6 +6749,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Description */
+            description?: string | null;
+            /** End Date */
+            end_date?: string | null;
             /**
              * Ends At
              * Format: date-time
@@ -6727,6 +6760,8 @@ export interface components {
             ends_at: string;
             /** External Id */
             external_id: string;
+            /** Ical Uid */
+            ical_uid?: string | null;
             /**
              * Id
              * Format: uuid
@@ -6734,12 +6769,20 @@ export interface components {
             id: string;
             /** Join Url */
             join_url?: string | null;
+            /** Location */
+            location?: string | null;
             /** Matter Id */
             matter_id?: string | null;
+            /** My Response */
+            my_response?: ("needs_action" | "accepted" | "tentative" | "declined") | null;
             /** Organiser */
             organiser?: string | null;
+            /** Original Start */
+            original_start?: string | null;
             /** Recurring Event Id */
             recurring_event_id?: string | null;
+            /** Start Date */
+            start_date?: string | null;
             /**
              * Starts At
              * Format: date-time
@@ -6761,6 +6804,16 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "default" | "public" | "private";
+        };
+        /** CalendarIn */
+        CalendarIn: {
+            /** Is Read */
+            is_read: boolean;
         };
         /** CalendarOut */
         CalendarOut: {
@@ -6785,6 +6838,8 @@ export interface components {
             created_at: string;
             /** External Id */
             external_id: string;
+            /** Full Read At */
+            full_read_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -6792,6 +6847,8 @@ export interface components {
             id: string;
             /** Is Primary */
             is_primary: boolean;
+            /** Is Read */
+            is_read: boolean;
             /** Missing Since */
             missing_since?: string | null;
             /** Name */
@@ -19869,6 +19926,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    choose_calendar_api_v1_calendars__id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
                 };
             };
             /** @description Unauthorized */

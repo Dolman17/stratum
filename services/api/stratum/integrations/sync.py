@@ -3,7 +3,7 @@ from __future__ import annotations
 import email.utils
 import hashlib
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email import policy
 from email.parser import BytesParser
 from typing import Any
@@ -18,6 +18,7 @@ from ..errors import ApiError
 from ..events import emit
 from ..jobs import Permanent, Retry, enqueue, heartbeat, job
 from ..services import erase, ingestion
+from ..services.clock import today
 from . import dropbox, google, matching, microsoft
 from .base import Api, AuthExpired, CursorExpired, Forbidden, NotFound, OAuth, ProviderError, Temporary, require
 
@@ -186,6 +187,17 @@ def sync_gmail(db: Session, row: m.Job) -> dict[str, Any]:
 
 
 # --- Calendar ---------------------------------------------------------------------------------------------------
+PAST, AHEAD, CHECKS = timedelta(days=30), timedelta(days=180), 200
+
+
+def _main_calendar(db: Session, account: m.IntegrationAccount) -> None:
+    """A Google account that may not list calendars still has its main one, which Stratum has always read."""
+    C = m.Calendar
+    if account.provider == "google" and not db.scalar(select(C.id).where(C.account_id == account.id, C.is_primary).limit(1)):
+        db.add(C(account_id=account.id, external_id=account.external_account, name=account.external_account, access="owner", is_primary=True, is_read=True))
+        db.commit()
+
+
 @job("sync.calendar", "ingestion")
 def sync_calendar(db: Session, row: m.Job) -> dict[str, Any]:
     account = _account(db, row)
@@ -194,37 +206,96 @@ def sync_calendar(db: Session, row: m.Job) -> dict[str, Any]:
 
     def work() -> dict[str, Any]:
         require(account, "calendar_read", "read calendar")
-        api, position = api_for(db, account), cursor_row(db, account, "calendar")
-        try:
-            items, latest = google.events(api, position.cursor, m.now())
-        except CursorExpired:
-            items, latest = google.events(api, None, m.now())
-        count = 0
-        for item in items:
-            event = db.scalar(select(m.CalendarEvent).where(m.CalendarEvent.account_id == account.id, m.CalendarEvent.external_id == item["external_id"]))
-            if event is None:
-                if "starts_at" not in item:
-                    continue
-                event = m.CalendarEvent(account_id=account.id, **item)
-                status, client_id = matching.decide(matching.candidates(db, [*item["attendees"], item["organiser"] or ""]))
-                event.client_id = client_id if status == "confirmed" else None
-                db.add(event)
-            else:
-                for key, value in item.items():
-                    setattr(event, key, value)
-            db.flush()
-            meeting = db.scalar(select(m.Meeting).where(m.Meeting.calendar_event_id == event.id))
-            if meeting and meeting.status in ("planned", "prepared"):
-                meeting.starts_at, meeting.ends_at, meeting.title, meeting.join_url = event.starts_at, event.ends_at, event.title, event.join_url
-                if event.status == "cancelled":
-                    meeting.status = "cancelled"
-            count += 1
-        if latest:
-            position.cursor = latest
-        emit(db, "calendar", {"changed": count})
-        return {"changed": count}
+        _main_calendar(db, account)
+        C = m.Calendar
+        total, problem = {"changed": 0, "cancelled": 0}, None
+        for id_ in db.scalars(select(C.id).where(C.account_id == account.id, C.is_read, C.missing_since.is_(None)).order_by(C.is_primary.desc(), C.name)).all():
+            try:
+                for key, n in _read_calendar(db, account, db.get(C, id_)).items():  # type: ignore[arg-type]
+                    total[key] += n
+                db.commit()
+            except Forbidden as exc:  # One calendar. The others are still read, and the fault is reported at the end.
+                db.rollback()
+                problem = exc
+            heartbeat(db, row)
+        if problem:
+            raise problem
+        emit(db, "calendar", {"changed": total["changed"] + total["cancelled"]})
+        return total
 
     return run_stream(db, row, account, "calendar", work)
+
+
+def _read_calendar(db: Session, account: m.IntegrationAccount, calendar: m.Calendar) -> dict[str, int]:
+    """The changes since last time or, once a day, the whole window, which moves forward with the date.
+
+    Everything is asked for before anything is written. An event that a full list leaves out is asked for by itself,
+    and only a clear "not found" or "cancelled" counts as a deletion. Any other fault ends the run without a change."""
+    E = m.CalendarEvent
+    provider: Any = {"google": google, "microsoft": microsoft}[account.provider]
+    api, now = api_for(db, account), m.now()
+    start, end = now - PAST, now + AHEAD
+    stream = f"calendar:{calendar.id}"
+    cursor = db.scalar(select(m.SyncCursor.cursor).where(m.SyncCursor.account_id == account.id, m.SyncCursor.stream == stream))
+    if calendar.full_read_at is None or today(calendar.full_read_at) < today(now):
+        cursor = None
+    try:
+        try:
+            items, latest = provider.events(api, calendar, cursor, start, end)
+        except CursorExpired:
+            cursor = None
+            items, latest = provider.events(api, calendar, None, start, end)
+    except NotFound:  # The calendar itself, which says nothing about its events.
+        calendar.missing_since = now
+        return {}
+    complete = True
+    if cursor is None:
+        listed = {i["external_id"] for i in items}
+        stored = select(E.external_id).where(E.calendar_id == calendar.id, E.status != "cancelled", E.ends_at > start, E.starts_at < end).order_by(E.starts_at)
+        absent = [i for i in db.scalars(stored) if i not in listed]
+        complete = len(absent) <= CHECKS
+        for external_id in absent[:CHECKS]:
+            try:
+                items.append(provider.event(api, calendar, external_id))
+            except (NotFound, CursorExpired):  # Google may answer 410 for an event that was deleted.
+                items.append({"external_id": external_id, "status": "cancelled"})
+    out = {"changed": 0, "cancelled": 0}
+    for item in items:
+        if result := _store_event(db, account, calendar, item):
+            out[result] += 1
+    if latest:
+        cursor_row(db, account, stream).cursor = latest
+    if cursor is None and complete:
+        calendar.full_read_at = now
+    return out
+
+
+def _store_event(db: Session, account: m.IntegrationAccount, calendar: m.Calendar, item: dict[str, Any]) -> str | None:
+    E = m.CalendarEvent
+    here = E.calendar_id == calendar.id
+    if calendar.is_primary:  # Stored by a version of Stratum that knew only the main calendar.
+        here = here | (E.calendar_id.is_(None) & (E.account_id == account.id))
+    event = db.scalar(select(E).where(here, E.external_id == item["external_id"]).order_by(E.calendar_id.nulls_last()).limit(1))
+    if event is None:
+        if "starts_at" not in item or item["status"] == "cancelled" or erase.event_erased(db, account.id, item):
+            return None
+        event = E(account_id=account.id, calendar_id=calendar.id, **item)
+        status, client_id = matching.decide(matching.candidates(db, [*item["attendees"], item["organiser"] or ""]))
+        event.client_id = client_id if status == "confirmed" else None
+        db.add(event)
+    else:
+        event.calendar_id = calendar.id
+        if event.status == item["status"] and (event.status == "cancelled" or item["change_version"] and event.change_version == item["change_version"]):
+            return None
+        for key, value in item.items():
+            setattr(event, key, value)
+    db.flush()
+    meeting = db.scalar(select(m.Meeting).where(m.Meeting.calendar_event_id == event.id))
+    if meeting and meeting.status in ("planned", "prepared"):
+        meeting.starts_at, meeting.ends_at, meeting.title, meeting.join_url = event.starts_at, event.ends_at, event.title, event.join_url
+        if event.status == "cancelled":
+            meeting.status = "cancelled"
+    return "cancelled" if event.status == "cancelled" else "changed"
 
 
 @job("sync.calendar_lists", "ingestion")
@@ -238,12 +309,14 @@ def sync_calendar_lists(db: Session, row: m.Job) -> dict[str, Any]:
         found = {"google": google, "microsoft": microsoft}[account.provider].calendars(api_for(db, account))  # type: ignore[attr-defined]
         known = {c.external_id: c for c in db.scalars(select(m.Calendar).where(m.Calendar.account_id == account.id))}
         for item in found:
-            calendar = known.pop(item["external_id"], None)
+            # The main one may have been recorded before the provider was asked for the list.
+            key = item["external_id"] if item["external_id"] in known else next((k for k, c in known.items() if item["is_primary"] and c.is_primary and c.external_id == account.external_account), None)
+            calendar = known.pop(key) if key else None
             if calendar is None:
-                db.add(m.Calendar(account_id=account.id, **item))
+                db.add(m.Calendar(account_id=account.id, is_read=account.provider == "google" and item["is_primary"], **item))
                 continue
-            for key, value in item.items():
-                setattr(calendar, key, value)
+            for name, value in item.items():
+                setattr(calendar, name, value)
             calendar.missing_since = None
         # Only reached with the complete list. The record stays, because events and later choices refer to it.
         for calendar in known.values():
@@ -383,7 +456,7 @@ def sync_teams(db: Session, row: m.Job) -> dict[str, Any]:
 
 
 CONNECTIONS = ("google", "dropbox", "microsoft", PERSONAL_CALENDAR)  # In the order that Settings shows them.
-STREAMS = {"google": ["sync.gmail", "sync.calendar", "sync.calendar_lists"], "dropbox": ["sync.dropbox"], "microsoft": ["sync.teams", "sync.calendar_lists"]}
+STREAMS = {"google": ["sync.gmail", "sync.calendar", "sync.calendar_lists"], "dropbox": ["sync.dropbox"], "microsoft": ["sync.teams", "sync.calendar", "sync.calendar_lists"]}
 CAPABILITY = {"sync.gmail": "mail_read", "sync.calendar": "calendar_read", "sync.calendar_lists": "calendar_list", "sync.dropbox": "files_read", "sync.teams": "transcripts_read"}
 
 

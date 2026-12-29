@@ -46,6 +46,10 @@ Stratum only reads at this stage. Nothing is written to any calendar.
 - [ ] A Google account connects with Calendar only, and Stratum never asks for its email
 - [ ] An account that already reads email still reads and sends email after Calendar only is connected for it
 - [ ] The calendars listed for each account match the provider's own list, including shared ones
+- [ ] **Read** on a Microsoft test calendar: a single event, a weekly series with one moved date, and an all-day event arrive with the right London times
+- [ ] An event deleted at each provider becomes cancelled in Stratum
+- [ ] An event moved to another Microsoft calendar keeps its ID
+- [ ] **Stop reading** hides the events, and Read brings them back
 - [ ] The next day, both accounts are still connected
 
 ## Outside AI

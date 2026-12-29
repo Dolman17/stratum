@@ -20,4 +20,15 @@ Approved by the owner on 29 December 2026, to be built in stages. This record sa
 
 **Calendars are listed completely or not at all.** A calendar is marked as missing only after every page has been read. The record is kept, because events and policies will refer to it. A link to a next page that leads to another host is refused.
 
-**Only the owner sees calendars.** They can hold several clients' events and private ones, so they belong to no client.
+## Reading
+**Only chosen calendars are read.** The main Google calendar stays on, because it always was. Everything else waits for the owner.
+
+**An event belongs to a calendar, not an account.** Providers make its ID unique only there. The shared meeting ID, with the original date for a series, shows that two calendars hold the same meeting.
+
+**The whole period is read once a day.** That moves it forward and finds deletions that were missed. In between, Google is asked only for changes. Microsoft is always asked for the whole period, because its list of changes leaves out most details of repeated events. This needs a few more requests, and there is no position that can expire.
+
+**A gap in a list is a question, not an answer.** Each missing event is asked for by itself, and all asking is finished before anything is written. Only "not found" or "cancelled" for that one event counts.
+
+**Erased events leave a fingerprint** (SHA-256 of its IDs and, for a series, the original date. The title is never part of it), so that they do not return from this calendar or another one.
+
+**Only the owner sees the list of calendars.** They can hold several clients' events and private ones, so they belong to no client.

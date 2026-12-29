@@ -119,13 +119,14 @@ Kept because automated tests with stand-ins had missed them.
 - Connections, health checks and health records: ADR-0011.
 - Live events refresh only what they can change. An event that Stratum does not recognise, or a finished job of most kinds, still refreshes everything on screen.
 
-- Calendar and two-way synchronisation: ADR-0012 and docs/CALENDAR.md. Stage 2 of 10 is built (accounts and lists of calendars). Nothing is written to any calendar yet.
+- Calendar and two-way synchronisation: ADR-0012 and docs/CALENDAR.md. Stages 2 and 3 of 10 are built (accounts, lists of calendars, reading events). Nothing is written to any calendar yet.
 - Email is sent from an account that may send it, even when that account's last synchronisation had a problem. Before, a calendar fault stopped approved email.
 - Links to a next page keep their query. Before, a meeting with more than one page of transcripts asked for the first page again and again.
+- The calendar period moves forward each day, missed deletions are found, and permanently removed events stay away. Before, the period was fixed at the first synchronisation.
 - A client secret for Microsoft can have a last day, kept in the existing `settings` table. Reminders come 30 days before, 7 days before and after it.
 
 ## Known limits
-- Synchronisation between calendars is not built yet. Stratum reads only the main Google calendar, and lists the others.
+- Synchronisation between calendars is not built yet. Stratum only reads the calendars that you choose.
 - A whole client cannot be removed in one step, and one person's details are not cut out of a record that is kept. See ADR-0010.
 - "Connected subscription" AI is reported as unavailable: no provider offers an official route. Copying approved text by hand is built.
 - Speakers are never guessed. The two recorded tracks are named after the device, not the person.

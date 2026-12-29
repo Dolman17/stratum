@@ -123,9 +123,11 @@ function Calendars({ rows }: { rows?: S["CalendarOut"][] }) {
   return (
     <div className="mt-3">
       <h3 className="font-semibold">Calendars</h3>
+      <p className="max-w-[72ch] text-muted">Stratum reads events only from the calendars that you choose, and never changes them. Until every item in Governance sign-off is confirmed, choose only calendars with made-up events.</p>
       <ul className="rows">{rows.map((c) => (
-        <li key={c.id} className="flex flex-wrap justify-between gap-2 py-1.5"><span className="min-w-0 break-words">{c.name}{c.is_primary && " (main calendar)"}</span>
-          <span className="text-muted">{c.missing_since ? `No longer listed since ${dateTime(c.missing_since)}` : ACCESS[c.access]}</span></li>))}
+        <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5"><span className="min-w-0 break-words">{c.name}{c.is_primary && " (main calendar)"}</span>
+          <span className="flex flex-wrap items-center gap-3"><span className="text-muted">{c.missing_since ? `No longer listed since ${dateTime(c.missing_since)}` : ACCESS[c.access]}{c.is_read && ", read by Stratum"}</span>
+            {(c.is_read || c.access !== "free_busy" && !c.missing_since) && <Act aria-label={`${c.is_read ? "Stop reading" : "Read"} ${c.name}`} run={() => patch("/calendars/{id}", { id: c.id }, { is_read: !c.is_read }, c.version)} done={c.is_read ? `Stopped reading ${c.name}. Its events are hidden, not deleted` : `Reading ${c.name}`}>{c.is_read ? "Stop reading" : "Read"}</Act>}</span></li>))}
       </ul>
     </div>
   );
