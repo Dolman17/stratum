@@ -2,7 +2,7 @@
 It shows the same screens as the browser, and adds recording of both sides of a call, shortcuts that work in any program, a private panel, and a daily reminder that saves an encrypted backup on this computer. Windows 10 or 11, 64-bit.
 
 ## Install
-1. In GitHub, open Actions, **Windows app**, and run it. Download `stratum-windows`.
+1. In GitHub, open Actions, **Windows app**, and run it, or open the run that the label `installer` started on a pull request. Download `stratum-windows`. Before merging a change to the app or its screens, add that label and wait for the build to pass.
 2. Run `Stratum_1.2.0_x64-setup.exe`. It installs for your user only and adds Microsoft WebView2 if Windows lacks it. The MSI is for managed computers.
 3. **Without a signing certificate, Windows SmartScreen warns you** and the app says that it is an unsigned development build. To sign, add the repository secrets `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD`.
 4. Enter your server's `https://….ts.net` address, choose **Get a code**, and approve the code in your signed-in browser.

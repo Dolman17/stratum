@@ -31,7 +31,7 @@ ignore = ["B008", "S101", "SIM108", "SIM105", "E501"]
 "tests/*" = ["S"]
 
 [tool.pytest.ini_options]
-testpaths = ["services/api/tests"]
+testpaths = ["services/api/tests", "tests/ci"]
 addopts = "-q --strict-markers"
 filterwarnings = ["ignore::DeprecationWarning"]
 

@@ -2,11 +2,28 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
+  workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
 
 jobs:
+  # After a merge, the same files are not checked twice. If this job fails or cannot tell, the checks run.
+  repeat:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read, actions: read }
+    outputs: { passed: "${{ steps.look.outputs.passed }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - id: look
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash .github/scripts/already-passed.sh | tee /dev/stderr | tail -1 >> "$GITHUB_OUTPUT"
+
   api:
+    needs: repeat
+    if: ${{ !cancelled() && needs.repeat.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -37,6 +54,8 @@ jobs:
       - run: uv run --no-sync pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
   web:
+    needs: repeat
+    if: ${{ !cancelled() && needs.repeat.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -56,6 +75,8 @@ jobs:
           git diff --exit-code packages/contracts
 
   browser:
+    needs: repeat
+    if: ${{ !cancelled() && needs.repeat.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -81,6 +102,8 @@ jobs:
         with: { name: browser-test-results, path: test-results, retention-days: 7 }
 
   desktop-core:
+    needs: repeat
+    if: ${{ !cancelled() && needs.repeat.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults: { run: { working-directory: apps/desktop } }
@@ -92,6 +115,8 @@ jobs:
       - run: cargo test --locked -p capture-core
 
   install:
+    needs: repeat
+    if: ${{ !cancelled() && needs.repeat.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

@@ -1,14 +1,17 @@
 # Builds the Windows installer. Passing here does not certify recording: that needs a person with real sound devices and Teams.
 # See "Test on a real Windows computer" in docs/DESKTOP.md.
+# A build is slow and Windows minutes cost more, so it does not run at every push. When a pull request that changes the app or its
+# screens is ready to merge, add the label "installer". After a later push, take the label off and add it again.
 name: Windows app
 on:
   workflow_dispatch:
   push: { tags: ["v*"] }
-  pull_request: { paths: ["apps/desktop/**", "apps/web/**", ".github/workflows/windows.yml"] }
+  pull_request: { types: [labeled], paths: ["apps/desktop/**", "apps/web/**", ".github/workflows/windows.yml"] }
 permissions: { contents: read }
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'installer'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
