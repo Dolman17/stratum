@@ -442,6 +442,8 @@ def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: m.AiMode
     elif changes and s.notify_attention:
         _tell(db, meeting, f"changes:{run.id}", f"New evidence suggests {changes} change{'s' if changes != 1 else ''}: {meeting.title}")
     emit(db, "meeting", {"id": str(meeting.id), "hearing": run.status}, meeting.client_id, meeting.matter_id)
+    if plan.claude_approval_id and docs and plan.state not in UNDER_WAY:  # The script is there already. What Claude adds comes as suggestions.
+        enqueue(db, "hearing.claude", {"run_id": str(run.id)}, client_id=run.client_id, matter_id=run.matter_id, max_attempts=1, idempotency_key=f"claude:{run.id}:{'plain' if model is None else 'model'}")
     return {"run": str(run.id), "status": run.status, "suggested_changes": changes}
 
 

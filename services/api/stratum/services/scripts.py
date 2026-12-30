@@ -407,6 +407,16 @@ def check(db: Session, matter_id: uuid.UUID | None, content: dict[str, Any], bef
 
 
 # --- Suggested changes --------------------------------------------------------------------------------------------
+def propose(db: Session, meeting: m.Meeting, kind: str, section_id: str | None, block_id: str | None, before: dict[str, Any], after: dict[str, Any], reason: str) -> bool:
+    """One suggestion for the chair. The same one is never made twice, also when it was dismissed."""
+    P = m.ChangeProposal
+    mark = hashlib.sha256(f"{kind}\0{section_id}\0{block_id}\0{after.get('text', '')}\0{after.get('citations', '')}".encode()).hexdigest()
+    return db.scalar(insert(P).values(
+        id=uuid.uuid4(), created_at=m.now(), updated_at=m.now(), version=1, client_id=meeting.client_id, matter_id=meeting.matter_id, meeting_id=meeting.id, target="script", kind=kind, section_id=section_id, block_id=block_id,
+        before=before, after=after, reason=reason[:500], status="proposed", fingerprint=mark,
+    ).on_conflict_do_nothing().returning(P.id)) is not None  # fmt: skip
+
+
 def suggest(db: Session, meeting: m.Meeting, current: m.ScriptVersion, fresh: dict[str, Any], docs: list[register.Doc]) -> int:
     """Compare the script in use with what the evidence now supports. Nothing changes until the chair accepts it.
 
@@ -420,12 +430,7 @@ def suggest(db: Session, meeting: m.Meeting, current: m.ScriptVersion, fresh: di
 
     def add(kind: str, section_id: str | None, block_id: str | None, before: dict[str, Any], after: dict[str, Any], reason: str) -> None:
         nonlocal made
-        P = m.ChangeProposal
-        mark = hashlib.sha256(f"{kind}\0{section_id}\0{block_id}\0{after.get('text', '')}\0{after.get('citations', '')}".encode()).hexdigest()
-        made += db.scalar(insert(P).values(
-            id=uuid.uuid4(), created_at=m.now(), updated_at=m.now(), version=1, client_id=meeting.client_id, matter_id=meeting.matter_id, meeting_id=meeting.id, target="script", kind=kind, section_id=section_id, block_id=block_id,
-            before=before, after=after, reason=reason[:500], status="proposed", fingerprint=mark,
-        ).on_conflict_do_nothing().returning(P.id)) is not None  # fmt: skip
+        made += propose(db, meeting, kind, section_id, block_id, before, after, reason)
 
     used = {c.id: c for c in db.scalars(select(m.Citation).where(m.Citation.id.in_(cited(current.content))))}
     state = citations.states(db, meeting.matter_id, list(used.values()))

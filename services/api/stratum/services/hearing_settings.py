@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -26,6 +27,9 @@ class HearingSettings(BaseModel):
     suggest_follow_ups: bool = True
     analyse_documents: bool = True
     use_local_ai: bool = True
+    claude_review: bool = False  # Off until the owner turns it on. Each hearing still needs its own approval.
+    claude_max_cost: Decimal = Field(Decimal("0.25"), ge=Decimal("0.01"), le=Decimal("10"), max_digits=6, decimal_places=2)  # In pounds, for one hearing.
+    claude_health: bool = False  # Whether passages about health and other sensitive matters may be sent too.
     folder_interval_minutes: int = Field(5, ge=1, le=1440)
     folder_recursive: bool = True
     folder_exclusions: list[str] = Field(default_factory=list, max_length=50)  # Applied to every new link.

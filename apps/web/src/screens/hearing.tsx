@@ -5,6 +5,7 @@ import { ApiError, get, patch, post, put, type S } from "@/lib/api";
 import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
 import { desktop } from "@/lib/desktop";
 import { date, dateTime, label, plural, time } from "@/lib/format";
+import { ClaudeReview, ClaudeTerms, useClaude } from "./hearing-claude";
 import { Cites, EvidenceDialog, type Cite } from "@/ui/evidence";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Empty, Facts, Load, Note, Section, Status } from "@/ui/kit";
@@ -38,21 +39,27 @@ export function OpenPanel({ id }: { id: string }) {
 // --- Who chairs, and when it is prepared ---------------------------------------------------------------------------
 export function HearingSetup({ m, open }: Of) {
   const q = useHearing(m.id);
+  const claude = useClaude(m.client_id);
+  const offered = !!claude?.available && !!m.matter_id;
   const change = (v: object) => patch("/meetings/{id}/hearing", { id: m.id }, v, q.data?.version ?? undefined);
+  const confirm = offered && claude ? (
+    <div className="flex flex-col gap-2"><ClaudeTerms offer={claude} /><div className="flex flex-wrap gap-2"><Act kind="primary" run={() => change({ chair: "me", claude: true })} done="Confirmed, with Claude's review">Yes, I chair it</Act><Act run={() => change({ chair: "me" })} done="Confirmed, without Claude">Yes, but without Claude</Act></div></div>
+  ) : <Act kind="primary" run={() => change({ chair: "me" })} done="Confirmed">Yes, I chair it</Act>;
   return (
     <Section title="Hearing preparation" action={open && q.data && q.data.state !== "not_set_up" && <>
       <FormBtn text="Change" title="Hearing preparation" action="Save" done="Saved" initial={{ ...q.data, lead_hours: q.data.lead_minutes ? q.data.lead_minutes / 60 : null }} fields={[{ name: "hearing_type", label: "Kind of hearing", required: true, options: HEARING_TYPES }, { name: "chair", label: "Who chairs it", required: true, options: [["me", "I do"], ["someone_else", "Somebody else"], ["undecided", "Not decided yet"]] }, { name: "automation", label: "Prepare by itself", required: true, options: [["default", "As in Settings"], ["on", "Yes, for this hearing"], ["off", "No, not for this hearing"]] }, { name: "lead_hours", label: "How many hours before it starts", type: "number", min: 0.5, step: "0.5", hint: "Leave empty to use the time from Settings." }]}
         save={({ lead_hours, ...v }) => change({ ...v, lead_minutes: lead_hours ? Math.round(Number(lead_hours) * 60) : null })} />
       {q.data.state === "preparing" ? <Act run={() => post("/meetings/{id}/hearing/stop", { id: m.id })} done="Stopped">Stop preparing</Act> : !["started", "adjourned", "finished", "cancelled", "duplicate"].includes(q.data.state) && <Act kind={q.data.script_id ? undefined : "primary"} disabled={!m.matter_id} run={() => post("/meetings/{id}/hearing/prepare", { id: m.id })} done="Preparing now">{q.data.script_id ? "Prepare again" : "Prepare now"}</Act>}</>}>
       <Load q={q}>{(h) => h.state === "not_set_up" ? (
-        <div className="flex flex-wrap items-center gap-3"><p className="max-w-[64ch] text-muted">If you chair this meeting, Stratum can prepare a script from the documents of the case before it starts.</p>{open && <Act run={() => change({ chair: "me" })} done="Set up as a hearing that you chair">I chair this hearing</Act>}</div>
+        <div className="flex flex-wrap items-center gap-3"><p className="max-w-[64ch] text-muted">If you chair this meeting, Stratum can prepare a script from the documents of the case before it starts.</p>{open && confirm}</div>
       ) : (
         <div className="flex flex-col gap-3">
           <Facts rows={[["Status", <span key="s"><HearingState h={h} />{h.detail && <span className="block text-muted">{h.detail}</span>}</span>], ["Kind", HEARING_TYPES.find(([k]) => k === h.hearing_type)?.[1]], ["Chair", { me: `You${h.chair_basis === "appointment" ? ", from your appointment on this case" : ", as you confirmed"}`, someone_else: "Somebody else", undecided: "Not confirmed yet" }[h.chair]],
             ["Prepared", h.state === "scheduled" && h.prepare_at ? `On ${dateTime(h.prepare_at)} London time${there(h.prepare_at, h.timezone)}` : h.run?.finished_at ? dateTime(h.run.finished_at) : null], !!h.continues_id && ["Continues", <Link key="c" to={`/meetings/${h.continues_id}`}>The earlier session</Link>]]} />
           {!m.matter_id && <Note>Choose the case first, with Edit above. The script is made from that case only.</Note>}
-          {h.chair === "undecided" && open && <div className="flex flex-wrap items-center gap-2"><span>Do you chair this hearing?</span><Act kind="primary" run={() => change({ chair: "me" })} done="Confirmed">Yes, I chair it</Act><Act run={() => change({ chair: "someone_else" })} done="Saved">No</Act></div>}
+          {h.chair === "undecided" && open && <div className="flex flex-col gap-2"><span>Do you chair this hearing?</span><div className="flex flex-wrap items-center gap-2">{confirm}<Act run={() => change({ chair: "someone_else" })} done="Saved">No</Act></div></div>}
           {h.run && <Preparation run={h.run} />}
+          {h.chair === "me" && m.matter_id && <ClaudeReview m={m} open={open} change={change} />}
         </div>
       )}</Load>
     </Section>
@@ -95,14 +102,15 @@ export function Hearings() {
 const decide = async (id: string, v: object) => patch("/meetings/{id}/hearing", { id }, v, (await get("/meetings/{id}/hearing", { id })).version ?? undefined);
 function ConfirmHearing({ x }: { x: S["Candidate"] }) {
   const needs = [...(x.client_id ? [] : [{ name: "client_id", label: "Client", type: "client" as const, required: true }]), ...(x.matter_id ? [] : [{ name: "matter_id", label: "Case", type: "matter" as const, required: true }])];
-  return <FormBtn kind="primary" text="Yes, I chair it" aria-label={`Yes, I chair it: ${x.title}`} title={x.title} action="Confirm" done="Confirmed. Preparation follows your settings" initial={{ client_id: x.client_id, hearing_type: "disciplinary" }} intro="Stratum prepares a script from the documents of this one case. Nothing is written to your calendar."
-    fields={[...needs, { name: "hearing_type", label: "Kind of hearing", options: HEARING_TYPES, required: true }]}
-    save={async ({ hearing_type, client_id, matter_id }) => {
+  const claude = useClaude(x.client_id);
+  return <FormBtn kind="primary" text="Yes, I chair it" aria-label={`Yes, I chair it: ${x.title}`} title={x.title} action="Confirm" done="Confirmed. Preparation follows your settings" initial={{ client_id: x.client_id, hearing_type: "disciplinary", claude: true }} intro="Stratum prepares a script from the documents of this one case. Nothing is written to your calendar."
+    fields={[...needs, { name: "hearing_type", label: "Kind of hearing", options: HEARING_TYPES, required: true }, ...(claude?.available ? [{ name: "claude", label: "Let Claude review this hearing too", type: "check" as const, hint: <ClaudeTerms offer={claude} /> }] : [])]}
+    save={async ({ hearing_type, claude: wanted, client_id, matter_id }) => {
       let id = x.meeting_id;
       const scope = { client_id: client_id ?? x.client_id, matter_id: matter_id ?? x.matter_id };
       if (!id) id = (await post("/calendar-events/{id}/meeting", { id: x.event_id! }, { ...scope, meeting_type: hearing_type === "appeal" ? "appeal" : "hearing" } as never)).id;
       else if (needs.length) await patch("/meetings/{id}", { id }, scope as never, (await get("/meetings/{id}", { id })).version);
-      await decide(id, { chair: "me", hearing_type });
+      await decide(id, { chair: "me", hearing_type, ...(claude?.available && wanted ? { claude: true } : {}) });
     }} />;
 }
 

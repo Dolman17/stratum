@@ -33,4 +33,4 @@ Asked for by the owner on 30 December 2026. The brief is `Stratum_Hearing_Panel_
 
 **"No match found" is never "not asked".**
 
-**An outside AI provider is not used,** even when one is chosen for other AI buttons, because this work happens without the owner present to approve the text.
+**An outside AI provider is not used,** even when one is chosen for other AI buttons, because this work happens without the owner present to approve the text. *Changed by [ADR-0014](0014-claude-review-of-hearings.md): the owner may now approve one review for one hearing in advance. All other work here still stays on the server.*

@@ -16,8 +16,13 @@ const RECORD: FieldDef[] = [
 ];
 const TELL: FieldDef[] = [{ name: "notify_ready", label: "Tell me when a script or record is ready", type: "check" }, { name: "notify_attention", label: "Tell me when something needs attention", type: "check" }];
 const AI: FieldDef[] = [
-  { name: "use_local_ai", label: "Use the AI model on my own server", type: "check", hint: "Without it, scripts come from the case record and transcripts are matched by their words alone. An outside model is never used here." },
+  { name: "use_local_ai", label: "Use the AI model on my own server", type: "check", hint: "Without it, scripts come from the case record and transcripts are matched by their words alone." },
   { name: "analyse_documents", label: "Analyse the documents of linked cases", type: "check" },
+];
+const CLAUDE: FieldDef[] = [
+  { name: "claude_review", label: "Offer Claude's review when I confirm a hearing", type: "check", hint: "Your own server reads the documents first. Claude then compares short quotations across the case, with names replaced. Confirming a hearing approves this for that hearing only, so it can run overnight. The key, the model and the monthly budget are under AI and budget." },
+  { name: "claude_max_cost", label: "Most to spend on one hearing, in pounds", type: "number", min: 0.01, step: "0.01", required: true },
+  { name: "claude_health", label: "Also send passages about health and other sensitive matters", type: "check", hint: "Off is safer. Such passages then stay on your server, and the review says how many were held back. They are found by their words, so check that this is good enough for your cases." },
 ];
 const FOLDERS: FieldDef[] = [
   { name: "folder_interval_minutes", label: "Check linked folders every how many minutes", type: "number", min: 1, required: true }, { name: "folder_recursive", label: "Read the folders inside a newly linked folder as well", type: "check" },
@@ -31,8 +36,8 @@ export function HearingSettings() {
     <Load q={q}>{({ since, ...now }) => (
       <div className="max-w-3xl">
         <p className="mb-5 max-w-[72ch] text-muted">These are the defaults. Everything that is made is a draft for you to check, and the source of each statement is linked.{since && ` Meetings recorded before ${dateTime(since)} are never prepared unless you ask.`}</p>
-        {([["Preparation", PREPARE], ["Transcripts and records", RECORD], ["Messages", TELL], ["Local AI", AI], ["Dropbox folders", FOLDERS]] as const).map(([title, fields]) => (
-          <Section key={title} title={title}><Form key={JSON.stringify(now)} fields={fields} initial={now} action={`Save ${title.toLowerCase()}`} save={async (v) => { await put("/settings/hearings", undefined, { ...now, ...v } as never); await act(async () => {}, "Saved"); }} /></Section>
+        {([["Preparation", PREPARE], ["Transcripts and records", RECORD], ["Messages", TELL], ["Local AI", AI], ["Claude", CLAUDE], ["Dropbox folders", FOLDERS]] as const).map(([title, fields]) => (
+          <Section key={title} title={title}>{title === "Claude" && <p className="mb-3 max-w-[72ch] text-muted">A change here counts for hearings that you confirm from now on. Switching the review off stops it for every hearing at once.</p>}<Form key={JSON.stringify(now)} fields={fields} initial={now} action={title === "Claude" ? "Save Claude settings" : `Save ${title.toLowerCase()}`} save={async (v) => { await put("/settings/hearings", undefined, { ...now, ...v } as never); await act(async () => {}, "Saved"); }} /></Section>
         ))}
       </div>
     )}</Load>

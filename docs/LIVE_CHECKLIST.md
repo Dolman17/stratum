@@ -49,6 +49,10 @@ Use a made-up case and a test folder in Dropbox. The steps are in [HEARING_PANEL
 - [ ] A Teams transcript saved in a folder inside the case folder becomes a record, and the answers are under the right questions
 - [ ] On Windows: the panel stays above Teams, evidence opens inside it, keys work, and closing and opening it returns to the same place
 - [ ] On Windows: a test share shows whether the panel is hidden. Do not rely on it
+- [ ] With Claude switched on, a made-up hearing is confirmed in the evening and reviewed by itself. Read the exact text that was prepared: no real name, contact detail or file name is in it
+- [ ] The points and questions from Claude are useful, each source opens, and the cost matches the Anthropic console
+- [ ] A made-up passage about health is held back and counted
+- [ ] After **Withdraw**, preparing again sends nothing
 
 ## Microsoft Teams
 - [ ] Transcript from a meeting that you organised, with administrator consent

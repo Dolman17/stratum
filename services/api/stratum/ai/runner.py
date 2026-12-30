@@ -314,6 +314,13 @@ def _attempt(db: Session, ai: m.AiJob, model: str, system: str, user: str, conte
 
 
 def _external(db: Session, ai: m.AiJob) -> dict[str, Any]:
+    name, text = send(db, ai)
+    accept_reply(db, ai, text)
+    return {"model": name}
+
+
+def send(db: Session, ai: m.AiJob) -> tuple[str, str]:
+    """Send exactly what was approved, and record what it cost. Returns the model and its answer."""
     model = registry.external_model(db, ai.provider)
     registry.check_budget(db, ai, ai.estimated_cost)
     if ai.context_hash != canonical_hash(package(ai)):
@@ -335,8 +342,7 @@ def _external(db: Session, ai: m.AiJob) -> dict[str, Any]:
         raise Permanent("The provider declined to answer this request")
     if reply["truncated"]:
         raise Permanent("The answer was cut off at the length limit, and the provider charges for it. Ask for less at once, or use fewer sources")
-    accept_reply(db, ai, reply["text"])
-    return {"model": model.name}
+    return model.name, reply["text"]
 
 
 def accept_reply(db: Session, ai: m.AiJob, text: str) -> m.AiOutput:

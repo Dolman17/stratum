@@ -278,6 +278,39 @@ test("only what the chair chose is approved, and the private review stays privat
   expect(all.length).toBe(3); // The script that was used, and everything before it, is still there.
 });
 
+test("Claude reviews a hearing overnight after the owner confirmed it on stated terms", async ({ page }) => {
+  await page.request.post(`${CONTROL}/ai`, { data: { on: true } });
+  await api(page, "POST", "/ai/models", { provider: "anthropic", name: "pretend-small", capabilities: ["chat"], context_tokens: 100000, licence_accepted: true, enabled: true, input_price: "1.0000", output_price: "5.0000" });
+  await api(page, "PUT", "/ai/budget", { monthly_cap: "5.00", per_task_cap: "1.00", enabled_providers: ["anthropic"], terms_verified: ["anthropic"], default_provider: "local" });
+  await page.goto("/settings/hearings");
+  await page.getByLabel("Offer Claude's review when I confirm a hearing").check();
+  await page.getByRole("button", { name: "Save Claude settings" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await clean(page);
+  const at = new Date(Date.now() + 5 * 3600_000).toISOString();
+  const { id } = await api(page, "POST", "/meetings", { client_id: client, matter_id: matter, title: "Second hearing, J Marsh", starts_at: at, meeting_type: "hearing" });
+  await page.goto(`/meetings/${id}`);
+  await expect(page.getByText(/also approves Claude's review of this one hearing/)).toBeVisible();
+  await clean(page);
+  await shot(page, "22-confirm-with-claude", true);
+  await page.getByRole("button", { name: "Yes, I chair it" }).click();
+  await expect(page.getByText("The camera at the gate may not have been checked")).toBeVisible({ timeout: 120_000 }); // No one approves a text.
+  await expect(page.getByText(/1 question from Claude/)).toBeVisible();
+  const text = (await api(page, "GET", `/meetings/${id}/hearing/claude`)).sent;
+  for (const hidden of ["Marsh", "Alder", ".docx"]) expect(text).not.toContain(hidden);
+  await clean(page);
+  await shot(page, "23-claude-review", true);
+  await page.getByText("The exact text that was prepared for Claude").click();
+  await clean(page);
+  await page.goto(`/meetings/${id}?tab=script`);
+  await expect(page.getByText(/Suggested by Claude, from E/)).toBeVisible();
+  await shot(page, "24-claude-question");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/meetings/${id}`);
+  await expect(page.getByText(/1 question from Claude/)).toBeVisible();
+  await fits(page);
+});
+
 test("the settings can be changed", async ({ page }) => {
   await page.goto("/settings/hearings");
   await page.getByLabel("How many hours before the hearing starts").fill("8");

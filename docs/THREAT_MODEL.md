@@ -23,6 +23,7 @@
 | A calendar fault mistaken for deletions, or an erased event that returns | Each missing event is checked by itself before it counts; fingerprints of erased events | `test_calendar_reading.py` |
 | A calendar changed without approval, written twice, or a newer edit overwritten | Off by default, and only marked test calendars; approval of the exact change; a look before every repeat; versions compared; other people's meetings refused | `test_calendar_writing.py` |
 | A copy discloses client or private details to another provider | "Busy" only unless approved; any possible link to a client keeps it so; guests never copied; exact rules approved and compared before each write | `test_calendar_sync.py` |
+| Case text sent to Claude overnight that the owner did not foresee | Off by default; approved for one hearing and case with its terms and amount; compared before each run; only quotations; names replaced and sensitive passages held back, which is by words and so not certain; made-up clients only before governance sign-off; the text is kept for checking | `test_hearing_claude.py` |
 | Copies loop, multiply, or many are deleted by a fault | Copies are labelled and never copied; one lock for a pair; one link for an event in the database; many deletions stop everything; everything is off after a restore | `test_calendar_sync.py` |
 | Windows app made to open a harmful address | Opens only the three providers' sign-in pages | `capture-core/src/host.rs` |
 | Secrets in logs | Redacting formatter; content is never logged | `test_security.py` |

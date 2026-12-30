@@ -127,12 +127,14 @@ Kept because automated tests with stand-ins had missed them.
 - A client secret for Microsoft can have a last day, kept in the existing `settings` table. Reminders come 30 days before, 7 days before and after it.
 
 - Hearings: ADR-0013 and docs/HEARING_PANEL.md. A case can have its own Dropbox folders, a document register, a script that is prepared six hours before a hearing, a panel to read it from, and a record made from the transcript. Tested only with a simulated Dropbox and a simulated model.
+- Claude's review of a hearing: ADR-0014. Off until the owner turns it on. Confirming a hearing approves it for that hearing, on stated terms and up to a stated amount. Tested only with a simulated Claude.
 - The older folder of a client in Connections works as before. Linked case folders are separate records.
 - Spreadsheet references are counted from cell A1. Before, they were wrong when the data did not start there.
 - When two workers of one queue ask for a job at the same moment, one can stop early. The scheduler starts the rest within 15 seconds. This was so before, and is left as it is.
 
 ## Known limits
 - Hearing preparation has not been tried with a real Dropbox account, a real local model or on Windows. How well the model finds evidence, and how long a large case takes, is not known.
+- Names and sensitive passages in what Claude gets are found by their words, so some can be missed. How useful the review is with a real model is not known.
 - Synchronisation between calendars has not been tried with Google or Microsoft, and works only with test calendars.
 - A whole client cannot be removed in one step, and one person's details are not cut out of a record that is kept. See ADR-0010.
 - "Connected subscription" AI is reported as unavailable: no provider offers an official route. Copying approved text by hand is built.

@@ -216,6 +216,7 @@ class HearingPlan(Editable):
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
     progress: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    claude_approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approvals.id"))  # The owner's standing approval for this one hearing.
 
 
 class PreparationRun(Editable):

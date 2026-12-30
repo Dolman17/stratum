@@ -6401,6 +6401,294 @@
     "title": "CitationOut",
     "type": "object"
    },
+   "ClaudeOffer": {
+    "description": "What the owner approves for one hearing when they confirm it.",
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "most": {
+      "title": "Most",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "sends": {
+      "title": "Sends",
+      "type": "string"
+     },
+     "sensitive": {
+      "title": "Sensitive",
+      "type": "boolean"
+     },
+     "switched_on": {
+      "title": "Switched On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "switched_on",
+     "available",
+     "reason",
+     "most",
+     "sensitive",
+     "sends"
+    ],
+    "title": "ClaudeOffer",
+    "type": "object"
+   },
+   "ClaudePoint": {
+    "properties": {
+     "citations": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Citations",
+      "type": "array"
+     },
+     "kind": {
+      "enum": [
+       "conflict",
+       "point",
+       "question",
+       "gap"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "supported": {
+      "title": "Supported",
+      "type": "boolean"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "text",
+     "supported",
+     "citations"
+    ],
+    "title": "ClaudePoint",
+    "type": "object"
+   },
+   "ClaudeReview": {
+    "properties": {
+     "approved_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approved At"
+     },
+     "approved_most": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approved Most"
+     },
+     "approved_sensitive": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approved Sensitive"
+     },
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "citations": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/CitationOut"
+      },
+      "title": "Citations",
+      "type": "object"
+     },
+     "ended": {
+      "title": "Ended",
+      "type": "boolean"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "held_back": {
+      "title": "Held Back",
+      "type": "integer"
+     },
+     "left_out": {
+      "title": "Left Out",
+      "type": "integer"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "most": {
+      "title": "Most",
+      "type": "string"
+     },
+     "points": {
+      "items": {
+       "$ref": "#/components/schemas/ClaudePoint"
+      },
+      "title": "Points",
+      "type": "array"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "reviewed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reviewed At"
+     },
+     "sends": {
+      "title": "Sends",
+      "type": "string"
+     },
+     "sensitive": {
+      "title": "Sensitive",
+      "type": "boolean"
+     },
+     "sent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sent"
+     },
+     "spent": {
+      "title": "Spent",
+      "type": "string"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "suggested": {
+      "title": "Suggested",
+      "type": "integer"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary"
+     },
+     "switched_on": {
+      "title": "Switched On",
+      "type": "boolean"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "switched_on",
+     "available",
+     "reason",
+     "most",
+     "sensitive",
+     "sends",
+     "approved_at",
+     "approved_most",
+     "approved_sensitive",
+     "ended",
+     "spent",
+     "status",
+     "error",
+     "reviewed_at",
+     "model",
+     "held_back",
+     "left_out",
+     "suggested",
+     "summary",
+     "points",
+     "warnings",
+     "citations",
+     "sent"
+    ],
+    "title": "ClaudeReview",
+    "type": "object"
+   },
    "ClientCreate": {
     "additionalProperties": false,
     "properties": {
@@ -13758,6 +14046,17 @@
       ],
       "title": "Chair"
      },
+     "claude": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Claude"
+     },
      "hearing_type": {
       "anyOf": [
        {
@@ -14048,6 +14347,30 @@
       "title": "Analyse Documents",
       "type": "boolean"
      },
+     "claude_health": {
+      "default": false,
+      "title": "Claude Health",
+      "type": "boolean"
+     },
+     "claude_max_cost": {
+      "anyOf": [
+       {
+        "maximum": 10.0,
+        "minimum": 0.01,
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "default": "0.25",
+      "title": "Claude Max Cost"
+     },
+     "claude_review": {
+      "default": false,
+      "title": "Claude Review",
+      "type": "boolean"
+     },
      "detailed_record": {
       "default": true,
       "title": "Detailed Record",
@@ -14132,6 +14455,21 @@
      "analyse_documents": {
       "default": true,
       "title": "Analyse Documents",
+      "type": "boolean"
+     },
+     "claude_health": {
+      "default": false,
+      "title": "Claude Health",
+      "type": "boolean"
+     },
+     "claude_max_cost": {
+      "default": "0.25",
+      "title": "Claude Max Cost",
+      "type": "string"
+     },
+     "claude_review": {
+      "default": false,
+      "title": "Claude Review",
       "type": "boolean"
      },
      "detailed_record": {
@@ -54673,6 +55011,116 @@
     ]
    }
   },
+  "/api/v1/hearings/claude": {
+   "get": {
+    "operationId": "claude_offer_api_v1_hearings_claude_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "client_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Client Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClaudeOffer"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Claude Offer",
+    "tags": [
+     "hearings"
+    ]
+   }
+  },
   "/api/v1/intake": {
    "get": {
     "operationId": "list_intake",
@@ -63645,6 +64093,109 @@
      }
     },
     "summary": "Hearing Action",
+    "tags": [
+     "hearings"
+    ]
+   }
+  },
+  "/api/v1/meetings/{id}/hearing/claude": {
+   "get": {
+    "operationId": "claude_review_api_v1_meetings__id__hearing_claude_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClaudeReview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Claude Review",
     "tags": [
      "hearings"
     ]
