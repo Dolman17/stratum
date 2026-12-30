@@ -9,11 +9,11 @@
 :root {
   --forest: #142b28; --jade: #2f8565; --mint: #a8e6bd; --mineral: #e3e6df;
   --canvas: #101916; --surface: #182420; --raised: #21302b; --line: #33453f; --control: #6d857b; --ink: #e3e6df; --muted: #a3b3ab;
-  --accent: #a8e6bd; --action: #297657; --action-hover: #236649; --warn: #ecc979; --bad: #f2a99c; --good: #a8e6bd; --mark: #4b4420; --select: #234238; color-scheme: dark;
+  --accent: #a8e6bd; --action: #297657; --action-hover: #236649; --warn: #ecc979; --bad: #f2a99c; --good: #a8e6bd; --mark: #4b4420; --select: #234238; --from-google: #8fb8f5; --from-microsoft: #dba4ec; --from-stratum: #a8e6bd; color-scheme: dark;
 }
 :root[data-theme="light"] {
   --canvas: #f7f6f1; --surface: #ffffff; --raised: #eef0ea; --line: #d3d8cf; --control: #75857e; --ink: #1c2c28; --muted: #51615b;
-  --accent: #1f6b4f; --action: #297657; --action-hover: #1f5f45; --warn: #765300; --bad: #a13222; --good: #1f6b4f; --mark: #fbeeb8; --select: #dcefe3; color-scheme: light;
+  --accent: #1f6b4f; --action: #297657; --action-hover: #1f5f45; --warn: #765300; --bad: #a13222; --good: #1f6b4f; --mark: #fbeeb8; --select: #dcefe3; --from-google: #2a5db0; --from-microsoft: #8a3fa3; --from-stratum: #1f6b4f; color-scheme: light;
 }
 
 @layer base {
@@ -62,6 +62,10 @@
   .tab[aria-selected="true"] { color: var(--ink); border-color: var(--accent); font-weight: 500; }
   .resizer { width: 7px; margin-inline: -3px; z-index: 5; cursor: col-resize; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; touch-action: none; }
   .resizer:hover, .resizer:focus-visible { background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat; outline: none; }
+
+  .event { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 24px; padding: 1px 5px; border: 1px solid var(--line); border-left: 3px solid var(--control); border-radius: 4px; background: var(--raised); color: var(--ink); font-size: 12px; line-height: 16px; text-align: left; }
+  .event:hover { background: var(--select); }
+  .event[data-soft] { background: var(--surface); border-style: dashed; border-left-style: solid; }
 
   /* The evidence spine. The rail between entries shows how far each one can be relied on; the words beside it say the same. */
   .spine-entry { display: grid; grid-template-columns: 96px 32px minmax(0, 1fr); }

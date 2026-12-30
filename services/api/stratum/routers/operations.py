@@ -27,7 +27,7 @@ from ..db import new_session
 from ..errors import ApiError, conflict, invalid, not_found, temporary
 from ..integrations import base, calendar_sync, calendar_write, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
-from ..services import documents, erase, ops, schedule, sending, subject
+from ..services import calendar_view, documents, erase, ops, schedule, sending, subject
 from .intake import ApprovalOut, JobRef
 
 router = APIRouter()
@@ -260,6 +260,13 @@ def check_change(id: uuid.UUID, ctx: Owner):
     return job
 
 
+@router.post("/calendar-changes/{id}/dismiss", status_code=204, tags=["calendar"])
+def dismiss_change(id: uuid.UUID, ctx: Owner) -> None:
+    """Take a failed change off the list. Nothing in any calendar changes."""
+    calendar_write.dismiss(ctx, id)
+    ctx.db.commit()
+
+
 class WritingIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: Literal["off", "test"] = Field(description="Off: Stratum changes no calendar. Test: only calendars that are marked as test calendars")
@@ -284,6 +291,12 @@ def _sync(ctx: Ctx, id: uuid.UUID) -> m.CalendarSync:
     if row.archived_at:
         raise not_found()
     return row
+
+
+@router.get("/calendar-writing/calendars", response_model=list[calendar_view.WritableCalendarOut], tags=["calendar"])
+def writable_calendars(ctx: Owner):
+    """Calendars in which an event can be made now. Empty while changing calendars is switched off."""
+    return calendar_view.writable(ctx)
 
 
 def _shown(ctx: Ctx, row: m.CalendarSync) -> calendar_sync.SyncOut:

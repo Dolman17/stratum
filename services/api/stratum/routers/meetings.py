@@ -17,7 +17,7 @@ from ..context import Context, Ctx
 from ..crud import Resource, read_schema
 from ..errors import ApiError, conflict, invalid
 from ..jobs import enqueue
-from ..services import ingestion, meetings, reports
+from ..services import calendar_view, ingestion, meetings, reports
 
 router = APIRouter()
 RecordingOut = read_schema(m.Recording)
@@ -56,6 +56,22 @@ def calendar(start: AwareDatetime, end: AwareDatetime, ctx: Context):
         raise invalid("Choose a shorter period", end="Up to 100 days")
     E = m.CalendarEvent
     return reports.calendar_events(ctx, E.ends_at > start, E.starts_at < end)
+
+
+@router.get("/calendar/items", response_model=list[calendar_view.CalendarItemOut], tags=["calendar"])
+def calendar_items(start: AwareDatetime, end: AwareDatetime, ctx: Context):
+    """Meeting records and calendar events in a period, each once. Copies that Stratum made are left out."""
+    if end <= start:
+        raise invalid("The period ends before it starts", end="Before the start")
+    if (end - start).days > 100:
+        raise invalid("Choose a shorter period", end="Up to 100 days")
+    return calendar_view.items(ctx, start, end)
+
+
+@router.get("/calendar-events/{id}", response_model=calendar_view.CalendarEventDetail, tags=["calendar"])
+def calendar_event(id: uuid.UUID, ctx: Context):
+    """One event: where it is kept, its copies, and whether it can be changed from here."""
+    return calendar_view.event(ctx, id)
 
 
 class FromEvent(BaseModel):

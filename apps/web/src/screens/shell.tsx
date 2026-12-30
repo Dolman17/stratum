@@ -1,5 +1,5 @@
 import { desktop, type Pressed } from "@/lib/desktop";
-import { AlarmClock, BadgeCheck, Bell, BookOpen, Briefcase, CalendarDays, FileText, FolderKanban, GraduationCap, Inbox, LogOut, Menu, Mic, Moon, NotebookPen, Pause, Play, Scale, Search, Settings, ShieldCheck, Sparkles, Sun, Timer, Users, WifiOff, type LucideIcon } from "lucide-react";
+import { AlarmClock, BadgeCheck, Bell, BookOpen, Briefcase, CalendarDays, CalendarRange, FileText, FolderKanban, GraduationCap, Inbox, LogOut, Menu, Mic, Moon, NotebookPen, Pause, Play, Scale, Search, Settings, ShieldCheck, Sparkles, Sun, Timer, Users, WifiOff, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { patch, post, upload, type S } from "@/lib/api";
@@ -10,7 +10,7 @@ import { Field, Form } from "@/ui/form";
 import { Btn, Dialog, Empty, Load } from "@/ui/kit";
 
 const NAV: [string, string, LucideIcon][] = [
-  ["/", "My Day", CalendarDays], ["/intake", "Intake", Inbox], ["/advisory", "Advisory", Briefcase], ["/cases", "ER Cases", Scale], ["/assignments", "Assignments", FolderKanban], ["/meetings", "Meetings", Mic],
+  ["/", "My Day", CalendarDays], ["/intake", "Intake", Inbox], ["/advisory", "Advisory", Briefcase], ["/cases", "ER Cases", Scale], ["/assignments", "Assignments", FolderKanban], ["/calendar", "Calendar", CalendarRange], ["/meetings", "Meetings", Mic],
   ["/clients", "Clients", Users], ["/documents", "Documents", FileText], ["/knowledge", "Knowledge", BookOpen], ["/time", "Time", Timer], ["/cpd", "CPD", GraduationCap], ["/settings", "Settings", Settings],
 ];
 export const CATEGORIES = ["advice", "research", "meeting", "preparation", "drafting", "email", "travel", "admin"] as const;
@@ -45,7 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
       if (e.ctrlKey || e.metaKey || e.altKey || el.closest("input,textarea,select,[contenteditable=true],dialog")) return;
       const key = e.key.toLowerCase();
       if (first === "g") {
-        const to = { d: "/", i: "/intake", a: "/advisory", e: "/cases", s: "/assignments", m: "/meetings", c: "/clients", f: "/documents", k: "/knowledge", t: "/time", p: "/cpd" }[key];
+        const to = { d: "/", i: "/intake", a: "/advisory", e: "/cases", s: "/assignments", l: "/calendar", m: "/meetings", c: "/clients", f: "/documents", k: "/knowledge", t: "/time", p: "/cpd" }[key];
         first = "";
         if (to) { e.preventDefault(); go(to); }
         return;
@@ -248,7 +248,7 @@ function Notifications({ close }: { close: () => void }) {
 const Keys = ({ close }: { close: () => void }) => (
   <Dialog title="Keyboard shortcuts" onClose={close}>
     <table className="table"><tbody>
-      {[["Ctrl K or /", "Search or go to"], ["N", "Quick note"], ["G then D", "My Day"], ["G then I", "Intake"], ["G then A", "Advisory"], ["G then E", "ER Cases"], ["G then S", "Assignments"], ["G then M", "Meetings"], ["G then C", "Clients"], ["G then F", "Documents"], ["G then K", "Knowledge"], ["G then T", "Time"], ["G then P", "CPD"], ["Arrow keys", "Move between tabs, or resize a focused pane edge"], ["?", "This list"]].map(([k, v]) => <tr key={k}><td className="font-mono">{k}</td><td>{v}</td></tr>)}
+      {[["Ctrl K or /", "Search or go to"], ["N", "Quick note"], ["G then D", "My Day"], ["G then I", "Intake"], ["G then A", "Advisory"], ["G then E", "ER Cases"], ["G then S", "Assignments"], ["G then L", "Calendar"], ["G then M", "Meetings"], ["G then C", "Clients"], ["G then F", "Documents"], ["G then K", "Knowledge"], ["G then T", "Time"], ["G then P", "CPD"], ["Arrow keys", "Move between tabs, or resize a focused pane edge"], ["?", "This list"]].map(([k, v]) => <tr key={k}><td className="font-mono">{k}</td><td>{v}</td></tr>)}
     </tbody></table>
   </Dialog>
 );

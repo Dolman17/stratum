@@ -3781,6 +3781,336 @@
     "title": "BundleItem",
     "type": "object"
    },
+   "CalendarCopyOut": {
+    "properties": {
+     "calendar": {
+      "title": "Calendar",
+      "type": "string"
+     },
+     "last_success_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Success At"
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
+     },
+     "says": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The title of the copy",
+      "title": "Says"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "in_step",
+       "paused",
+       "decide",
+       "deleted",
+       "kept"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "calendar",
+     "source",
+     "state",
+     "says",
+     "problem",
+     "last_success_at"
+    ],
+    "title": "CalendarCopyOut",
+    "type": "object"
+   },
+   "CalendarEventDetail": {
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "all_day": {
+      "title": "All Day",
+      "type": "boolean"
+     },
+     "also_in": {
+      "description": "Other calendars that hold the same event",
+      "items": {
+       "type": "string"
+      },
+      "title": "Also In",
+      "type": "array"
+     },
+     "attendees": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Attendees",
+      "type": "array"
+     },
+     "availability": {
+      "title": "Availability",
+      "type": "string"
+     },
+     "calendar": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar"
+     },
+     "can_change": {
+      "title": "Can Change",
+      "type": "boolean"
+     },
+     "client": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client"
+     },
+     "client_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Id"
+     },
+     "copies": {
+      "items": {
+       "$ref": "#/components/schemas/CalendarCopyOut"
+      },
+      "title": "Copies",
+      "type": "array"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "ends_at": {
+      "format": "date-time",
+      "title": "Ends At",
+      "type": "string"
+     },
+     "first_day": {
+      "format": "date",
+      "title": "First Day",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "join_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Join Url"
+     },
+     "last_day": {
+      "format": "date",
+      "title": "Last Day",
+      "type": "string"
+     },
+     "location": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Location"
+     },
+     "matter_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Matter Id"
+     },
+     "meeting_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meeting Id"
+     },
+     "my_response": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "My Response"
+     },
+     "organiser": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Organiser"
+     },
+     "private": {
+      "title": "Private",
+      "type": "boolean"
+     },
+     "repeats": {
+      "title": "Repeats",
+      "type": "boolean"
+     },
+     "source": {
+      "enum": [
+       "google",
+       "microsoft",
+       "stratum"
+      ],
+      "title": "Source",
+      "type": "string"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "timezone": {
+      "title": "Timezone",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "why_not": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why Stratum cannot change this event",
+      "title": "Why Not"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "starts_at",
+     "ends_at",
+     "all_day",
+     "first_day",
+     "last_day",
+     "timezone",
+     "status",
+     "availability",
+     "private",
+     "repeats",
+     "location",
+     "description",
+     "organiser",
+     "attendees",
+     "my_response",
+     "join_url",
+     "source",
+     "calendar",
+     "account",
+     "also_in",
+     "client",
+     "client_id",
+     "matter_id",
+     "meeting_id",
+     "copies",
+     "can_change",
+     "why_not"
+    ],
+    "title": "CalendarEventDetail",
+    "type": "object"
+   },
    "CalendarEventOut": {
     "properties": {
      "account_id": {
@@ -4124,6 +4454,204 @@
      }
     },
     "title": "CalendarIn",
+    "type": "object"
+   },
+   "CalendarItemOut": {
+    "properties": {
+     "all_day": {
+      "title": "All Day",
+      "type": "boolean"
+     },
+     "attention": {
+      "description": "A copy of this event waits for a decision",
+      "title": "Attention",
+      "type": "boolean"
+     },
+     "availability": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Availability"
+     },
+     "calendar": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Named for the owner only",
+      "title": "Calendar"
+     },
+     "calendar_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Calendar Id"
+     },
+     "client": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "event_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The calendar event. A planned meeting may have none",
+      "title": "Event Id"
+     },
+     "first_day": {
+      "description": "In London",
+      "format": "date",
+      "title": "First Day",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "join_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Join Url"
+     },
+     "kind": {
+      "enum": [
+       "meeting",
+       "event"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_day": {
+      "description": "In London. The last day itself, not the day after it",
+      "format": "date",
+      "title": "Last Day",
+      "type": "string"
+     },
+     "matter_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Matter Id"
+     },
+     "private": {
+      "title": "Private",
+      "type": "boolean"
+     },
+     "reference": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference"
+     },
+     "repeats": {
+      "title": "Repeats",
+      "type": "boolean"
+     },
+     "source": {
+      "enum": [
+       "google",
+       "microsoft",
+       "stratum"
+      ],
+      "title": "Source",
+      "type": "string"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "id",
+     "event_id",
+     "title",
+     "starts_at",
+     "ends_at",
+     "all_day",
+     "first_day",
+     "last_day",
+     "status",
+     "availability",
+     "private",
+     "repeats",
+     "join_url",
+     "source",
+     "calendar_id",
+     "calendar",
+     "client",
+     "matter_id",
+     "reference",
+     "attention"
+    ],
+    "title": "CalendarItemOut",
     "type": "object"
    },
    "CalendarOut": {
@@ -24400,6 +24928,42 @@
     "title": "WorkflowDefinitionUpdate",
     "type": "object"
    },
+   "WritableCalendarOut": {
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "account",
+     "source"
+    ],
+    "title": "WritableCalendarOut",
+    "type": "object"
+   },
    "WritingIn": {
     "additionalProperties": false,
     "properties": {
@@ -33254,6 +33818,103 @@
     ]
    }
   },
+  "/api/v1/calendar-changes/{id}/dismiss": {
+   "post": {
+    "description": "Take a failed change off the list. Nothing in any calendar changes.",
+    "operationId": "dismiss_change_api_v1_calendar_changes__id__dismiss_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Dismiss Change",
+    "tags": [
+     "calendar"
+    ]
+   }
+  },
   "/api/v1/calendar-conflicts": {
    "get": {
     "operationId": "calendar_conflicts_api_v1_calendar_conflicts_get",
@@ -33569,6 +34230,110 @@
     "summary": "Calendar",
     "tags": [
      "meetings"
+    ]
+   }
+  },
+  "/api/v1/calendar-events/{id}": {
+   "get": {
+    "description": "One event: where it is kept, its copies, and whether it can be changed from here.",
+    "operationId": "calendar_event_api_v1_calendar_events__id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CalendarEventDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Calendar Event",
+    "tags": [
+     "calendar"
     ]
    }
   },
@@ -35024,6 +35789,220 @@
      }
     },
     "summary": "Set Writing",
+    "tags": [
+     "calendar"
+    ]
+   }
+  },
+  "/api/v1/calendar-writing/calendars": {
+   "get": {
+    "description": "Calendars in which an event can be made now. Empty while changing calendars is switched off.",
+    "operationId": "writable_calendars_api_v1_calendar_writing_calendars_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/WritableCalendarOut"
+         },
+         "title": "Response Writable Calendars Api V1 Calendar Writing Calendars Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Writable Calendars",
+    "tags": [
+     "calendar"
+    ]
+   }
+  },
+  "/api/v1/calendar/items": {
+   "get": {
+    "description": "Meeting records and calendar events in a period, each once. Copies that Stratum made are left out.",
+    "operationId": "calendar_items_api_v1_calendar_items_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "start",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "Start",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": true,
+      "schema": {
+       "format": "date-time",
+       "title": "End",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CalendarItemOut"
+         },
+         "title": "Response Calendar Items Api V1 Calendar Items Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Calendar Items",
     "tags": [
      "calendar"
     ]

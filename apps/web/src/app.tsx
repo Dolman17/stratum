@@ -13,6 +13,7 @@ const MyDay = screen(() => import("./screens/my-day"), "MyDay");
 const Intake = screen(() => import("./screens/intake"), "Intake");
 const Matters = screen(() => import("./screens/matters"), "Matters");
 const Matter = screen(() => import("./screens/matter"), "Matter");
+const Calendar = screen(() => import("./screens/calendar"), "Calendar");
 const Meetings = screen(() => import("./screens/meetings"), "Meetings");
 const Meeting = screen(() => import("./screens/meeting"), "Meeting");
 const Panel = screen(() => import("./screens/meeting"), "PrivatePanel");
@@ -89,6 +90,7 @@ function Screens() {
             <Route path="/cases" element={<Matters key="cases" />} />
             <Route path="/assignments" element={<Matters key="assignments" />} />
             <Route path="/matters/:id" element={<Matter />} />
+            <Route path="/calendar" element={<Calendar />} />
             <Route path="/meetings" element={<Meetings />} />
             <Route path="/meetings/:id" element={<Meeting />} />
             <Route path="/clients/:id?" element={<Clients />} />

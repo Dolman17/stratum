@@ -1091,6 +1091,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar-changes/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Change
+         * @description Take a failed change off the list. Nothing in any calendar changes.
+         */
+        post: operations["dismiss_change_api_v1_calendar_changes__id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calendar-conflicts": {
         parameters: {
             query?: never;
@@ -1134,6 +1154,26 @@ export interface paths {
         };
         /** Calendar */
         get: operations["calendar_api_v1_calendar_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar-events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendar Event
+         * @description One event: where it is kept, its copies, and whether it can be changed from here.
+         */
+        get: operations["calendar_event_api_v1_calendar_events__id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1371,6 +1411,46 @@ export interface paths {
          * @description Allow changes to test calendars, or stop all changes to calendars at once.
          */
         put: operations["set_writing_api_v1_calendar_writing_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar-writing/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Writable Calendars
+         * @description Calendars in which an event can be made now. Empty while changing calendars is switched off.
+         */
+        get: operations["writable_calendars_api_v1_calendar_writing_calendars_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendar Items
+         * @description Meeting records and calendar events in a period, each once. Copies that Stratum made are left out.
+         */
+        get: operations["calendar_items_api_v1_calendar_items_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7020,6 +7100,112 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** CalendarCopyOut */
+        CalendarCopyOut: {
+            /** Calendar */
+            calendar: string;
+            /** Last Success At */
+            last_success_at: string | null;
+            /** Problem */
+            problem: string | null;
+            /**
+             * Says
+             * @description The title of the copy
+             */
+            says: string | null;
+            /** Source */
+            source: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "in_step" | "paused" | "decide" | "deleted" | "kept";
+        };
+        /** CalendarEventDetail */
+        CalendarEventDetail: {
+            /** Account */
+            account: string | null;
+            /** All Day */
+            all_day: boolean;
+            /**
+             * Also In
+             * @description Other calendars that hold the same event
+             */
+            also_in: string[];
+            /** Attendees */
+            attendees: string[];
+            /** Availability */
+            availability: string;
+            /** Calendar */
+            calendar: string | null;
+            /** Can Change */
+            can_change: boolean;
+            /** Client */
+            client: string | null;
+            /** Client Id */
+            client_id: string | null;
+            /** Copies */
+            copies: components["schemas"]["CalendarCopyOut"][];
+            /** Description */
+            description: string | null;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Join Url */
+            join_url: string | null;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Location */
+            location: string | null;
+            /** Matter Id */
+            matter_id: string | null;
+            /** Meeting Id */
+            meeting_id: string | null;
+            /** My Response */
+            my_response: string | null;
+            /** Organiser */
+            organiser: string | null;
+            /** Private */
+            private: boolean;
+            /** Repeats */
+            repeats: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "google" | "microsoft" | "stratum";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Status */
+            status: string;
+            /** Timezone */
+            timezone: string;
+            /** Title */
+            title: string;
+            /**
+             * Why Not
+             * @description Why Stratum cannot change this event
+             */
+            why_not: string | null;
+        };
         /** CalendarEventOut */
         CalendarEventOut: {
             /** Account Id */
@@ -7120,6 +7306,80 @@ export interface components {
              * @description Holds only made-up events, so Stratum may write to it before governance sign-off
              */
             is_test?: boolean | null;
+        };
+        /** CalendarItemOut */
+        CalendarItemOut: {
+            /** All Day */
+            all_day: boolean;
+            /**
+             * Attention
+             * @description A copy of this event waits for a decision
+             */
+            attention: boolean;
+            /** Availability */
+            availability: string | null;
+            /**
+             * Calendar
+             * @description Named for the owner only
+             */
+            calendar: string | null;
+            /** Calendar Id */
+            calendar_id: string | null;
+            /** Client */
+            client: string | null;
+            /** Ends At */
+            ends_at: string | null;
+            /**
+             * Event Id
+             * @description The calendar event. A planned meeting may have none
+             */
+            event_id: string | null;
+            /**
+             * First Day
+             * Format: date
+             * @description In London
+             */
+            first_day: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Join Url */
+            join_url: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "meeting" | "event";
+            /**
+             * Last Day
+             * Format: date
+             * @description In London. The last day itself, not the day after it
+             */
+            last_day: string;
+            /** Matter Id */
+            matter_id: string | null;
+            /** Private */
+            private: boolean;
+            /** Reference */
+            reference: string | null;
+            /** Repeats */
+            repeats: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "google" | "microsoft" | "stratum";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
         };
         /** CalendarOut */
         CalendarOut: {
@@ -13913,6 +14173,20 @@ export interface components {
             /** Stages */
             stages?: unknown[] | null;
         };
+        /** WritableCalendarOut */
+        WritableCalendarOut: {
+            /** Account */
+            account: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+        };
         /** WritingIn */
         WritingIn: {
             /**
@@ -20607,6 +20881,89 @@ export interface operations {
             };
         };
     };
+    dismiss_change_api_v1_calendar_changes__id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     calendar_conflicts_api_v1_calendar_conflicts_get: {
         parameters: {
             query?: never;
@@ -20796,6 +21153,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarEventOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    calendar_event_api_v1_calendar_events__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEventDetail"];
                 };
             };
             /** @description Unauthorized */
@@ -21994,6 +22436,175 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WritingIn"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    writable_calendars_api_v1_calendar_writing_calendars_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritableCalendarOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    calendar_items_api_v1_calendar_items_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarItemOut"][];
                 };
             };
             /** @description Unauthorized */

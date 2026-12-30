@@ -6,11 +6,12 @@ How Stratum works with your calendars. The design and its reasons are in [ADR-00
 - A Google account can connect with **Calendar only**, without giving access to its email.
 - Settings, Connections lists the calendars of each account. The list is refreshed every six hours, and when you choose **Synchronise now**.
 - The main Google calendar is read, as before. Any other calendar, Google or Microsoft, is read only after you choose **Read** beside it.
-- Events that you declined are left out of My Day and Meetings. A meeting that is in two calendars is shown once.
+- The **Calendar** screen shows meeting records and events together, by month, week, day or as a list. See [The Calendar screen](#the-calendar-screen).
+- Events that you declined are left out of Calendar, My Day and Meetings. A meeting that is in two calendars is shown once.
 
 **Built, but switched off:** creating, changing and deleting events, and keeping two calendars in step. You switch it on in Settings, Calendar sync, and then it can change only calendars that you marked as test calendars. It has been tested only with simulated calendars, not yet with Google or Microsoft.
 
-**Not built yet:** the Calendar screen, and synchronisation of real calendars.
+**Not built yet:** synchronisation of real calendars, and more help with preparing for meetings.
 
 ## Connect a personal Microsoft account
 1. In **Settings, Connections**, beside Microsoft calendar (personal), choose **Set up** and follow the steps. The application must accept personal Microsoft accounts.
@@ -35,12 +36,28 @@ Stratum keeps the title, times, place, description, guests, meeting link, your r
 
 **Permanently removed events.** When you permanently remove a meeting record, its calendar entry goes from every calendar in Stratum and does not come back. The event itself stays in your Google or Microsoft calendar. Delete it there too, and its copy in the other calendar if there is one.
 
+## The Calendar screen
+Open it from the menu, or press G and then L. Choose Month, Week, Day or Agenda, which lists 30 days. All times are London times, also when an event was made in another time zone.
+
+- Each event has a shape for where it is kept: a circle for Google, a square for Microsoft, a diamond for a meeting that is only in Stratum. The buttons above the calendar name them, and hide or show each calendar.
+- A dashed edge means not confirmed, or that the event shows you as free. The event's details say which.
+- An event with a meeting record is shown once, as the meeting. A copy that Stratum made is not shown by itself.
+- A warning triangle means that a copy of the event needs your decision in Calendar sync.
+
+Choose an event to see its details: the original calendar and account, each copy with what it says and when it was last synchronised, and any problem. If the meeting record and the calendar have different times, both are shown.
+
+**New event**, **Change** and **Delete** appear only for calendars that Stratum may change. Otherwise the event says why not. You review the exact change and approve it. If you close the review, it waits in Approvals. A new event cannot repeat, and guests cannot be added. Do that in Google or Outlook.
+
+**Changes that need your attention** lists approved changes that failed or were not confirmed. **Check again** looks in the calendar first and makes the change only if it is not there.
+
+Other people who use Stratum see only the events of their own clients, without the names of your calendars or accounts.
+
 ## How a change is made
 This describes one change that you make to one event. For copies between calendars, see the next part.
 
 1. You see the exact change first: the account, the calendar, what is there now, what it becomes, and every guest who is emailed. Your approval covers that change only, and works once.
 2. Stratum looks at the event again just before it writes. If the event has changed since you saw it, nothing is written.
-3. If the reply is lost, Stratum looks for the result before it tries again, so that no event is made twice. If it still cannot tell, it says so and lets you check again.
+3. If the reply is lost, Stratum looks for the result before it tries again, so that no event is made twice. If it still cannot tell, the Calendar screen says so and lets you check again.
 
 Even when it is switched on, Stratum refuses:
 - a calendar that is not marked as a test calendar

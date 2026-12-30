@@ -171,6 +171,25 @@ def _shown(f: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _calendar_of(ctx: Ctx, event: m.CalendarEvent) -> m.Calendar:
+    if event.calendar_id is None or event.status == "cancelled" or not event.change_version:
+        raise conflict("event_not_ready", "Synchronise this calendar first")
+    return ctx.get(m.Calendar, event.calendar_id)
+
+
+def _guests(event: m.CalendarEvent, account: m.IntegrationAccount) -> list[str]:
+    """Those who are emailed about a change."""
+    guests = sorted(a for a in event.attendees if a != account.external_account)
+    if (guests or event.organiser) and event.is_organiser is False:
+        raise conflict("not_organiser", "Someone else organises this event. Answer or change it in your calendar")
+    return guests
+
+
+def check_event(ctx: Ctx, event: m.CalendarEvent) -> None:
+    """Raises the reason when this event cannot be changed from here."""
+    _guests(event, allowed(ctx.db, _calendar_of(ctx, event)))
+
+
 def request(ctx: Ctx, body: ChangeIn) -> m.Approval:
     """Store the change, and ask for approval of exactly that."""
     require_on(ctx.db)
@@ -186,9 +205,7 @@ def request(ctx: Ctx, body: ChangeIn) -> m.Approval:
         if body.event_id is None or body.calendar_id:
             raise invalid("Choose an event", event_id="Required")
         event = ctx.get(m.CalendarEvent, body.event_id)
-        if event.calendar_id is None or event.status == "cancelled" or not event.change_version:
-            raise conflict("event_not_ready", "Synchronise this calendar first")
-        calendar = ctx.get(m.Calendar, event.calendar_id)
+        calendar = _calendar_of(ctx, event)
     account = allowed(ctx.db, calendar)
     summary: dict[str, Any] = {"account": account.external_account, "calendar": calendar.name}
     if event is None:
@@ -209,9 +226,7 @@ def request(ctx: Ctx, body: ChangeIn) -> m.Approval:
                 raise conflict("keeps_meeting_link", "Changing this description would remove its online meeting link. Change it in Outlook")
             old, new = _shown({k: before[k] for k in fields}), _shown(fields)
             summary |= {"event": f"{event.title}, {when(before)}", "change": {k: {"from": old[k], "to": new[k]} for k in new}}
-        guests = sorted(a for a in event.attendees if a != account.external_account)
-        if (guests or event.organiser) and event.is_organiser is False:
-            raise conflict("not_organiser", "Someone else organises this event. Answer or change it in your calendar")
+        guests = _guests(event, account)
         if event.recurring_event_id:
             summary["repeats"] = "Only this date changes. The rest of the series stays as it is"
         summary["guests_who_are_emailed"] = guests
@@ -396,13 +411,13 @@ def _problem(db: Session, box: m.Outbox, what: str, error: str, state: str, exc:
                     _sync().raise_conflict(db, "failed", link)
         return
     for uid in db.scalars(select(m.User.id).where(m.User.role == "owner", m.User.is_active)):
-        notify(db, uid, "calendar", f"A calendar change {what}", "/settings/integrations", f"calendar-write:{uid}:{box.id}:{box.attempts}:{state}")
+        notify(db, uid, "calendar", f"A calendar change {what}", "/calendar", f"calendar-write:{uid}:{box.id}:{box.attempts}:{state}")
 
 
 # --- After a problem --------------------------------------------------------------------------------------------
 def unfinished(db: Session) -> list[ChangeOut]:
     O = m.Outbox  # noqa: E741, N806
-    rows = db.scalars(select(O).where(O.topic == ACTION, O.payload["link_id"].astext.is_(None), O.state.in_(("uncertain", "failed"))).order_by(O.created_at.desc()).limit(100))
+    rows = db.scalars(select(O).where(O.topic == ACTION, O.payload["link_id"].astext.is_(None), O.payload["dismissed"].astext.is_(None), O.state.in_(("uncertain", "failed"))).order_by(O.created_at.desc()).limit(100))
     return [ChangeOut(id=r.id, created_at=r.created_at, action=r.payload["action"], calendar_id=r.payload["calendar_id"], title=r.payload["fields"].get("title"), state=r.state, error=r.payload.get("error")) for r in rows]
 
 
@@ -413,3 +428,12 @@ def check_again(ctx: Ctx, id_: uuid.UUID) -> m.Job:
     waiting = ctx.db.scalar(select(m.Job).where(m.Job.kind == ACTION, m.Job.status.in_(("queued", "running")), m.Job.payload["outbox_id"].astext == str(box.id)).limit(1))
     ctx.audit("calendar.check_write", None, details={"action": box.payload["action"], "calendar_id": box.payload["calendar_id"]})
     return waiting or _enqueue(ctx.db, box)
+
+
+def dismiss(ctx: Ctx, id_: uuid.UUID) -> None:
+    """Take a failed change off the list. One that is in doubt stays until it has been checked."""
+    box = ctx.db.scalar(select(m.Outbox).where(m.Outbox.id == id_, m.Outbox.topic == ACTION).with_for_update())
+    if box is None or box.state != "failed" or box.payload["link_id"]:
+        raise conflict("not_failed", "Only a change that failed can be taken off the list")
+    box.payload = {**box.payload, "dismissed": True, "fields": {}, "guests": []}  # The content is no longer needed.
+    ctx.audit("calendar.dismiss_write", None, details={"action": box.payload["action"], "calendar_id": box.payload["calendar_id"]})

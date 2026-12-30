@@ -64,3 +64,10 @@ Approved by the owner on 29 December 2026, to be built in stages. This record sa
 **Both calendars must be test calendars,** also the one that is only read, because a copy discloses its original to another provider.
 
 **History holds IDs, not titles.** Titles are looked up when a page is shown, so an event that was permanently removed is not named.
+
+## The Calendar screen
+**It has its own request,** `GET /calendar/items`, which joins meeting records and events on the server, so that every screen leaves out copies in the same way. The older list for Meetings stays as it is.
+
+**The names of calendars and accounts, copies and changes are for the owner only.** Others get the events of their clients and the provider.
+
+**It asks the same rules that a write obeys** whether an event can be changed, so the button and the refusal cannot disagree.
