@@ -25,6 +25,7 @@ from .routers import (
     auth,
     clients,
     documents,
+    hearings,
     intake,
     knowledge,
     matters,
@@ -118,7 +119,7 @@ def create_app() -> FastAPI:
     errors.install(app)
     api = APIRouter(prefix="/api/v1")
     api.include_router(health)
-    for module in (auth, clients, matters, intake, advice, meetings, sources, documents, settlements, knowledge, ai, work, operations):
+    for module in (auth, clients, matters, intake, advice, meetings, sources, documents, hearings, settlements, knowledge, ai, work, operations):
         api.include_router(module.router)
     app.include_router(api)
     return app

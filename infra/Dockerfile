@@ -50,7 +50,7 @@ ENV LD_LIBRARY_PATH=/app/.venv/lib/python3.12/site-packages/nvidia/cublas/lib:/a
 
 # Opens untrusted files. It has no database, keys or network route out.
 FROM system AS converter
-RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer-nogui libreoffice-calc-nogui fonts-liberation fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-writer-nogui libreoffice-calc-nogui fonts-liberation fonts-dejavu-core tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/.venv /app/.venv
 USER stratum
 CMD ["uvicorn", "stratum.converter.app:app", "--host", "0.0.0.0", "--port", "8100", "--log-level", "warning"]

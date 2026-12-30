@@ -65,7 +65,7 @@ export function poll({ ask, onState, onEvents, onRecovered }: Report & { ask: As
 }
 
 // --- The browser listens ------------------------------------------------------------------------------------------
-const TOPICS = ["ai_job", "bundle", "calendar", "capture", "document", "email", "intake", "job", "legal_change", "live", "matter", "meeting", "notification", "source", "sync"];
+const TOPICS = ["ai_job", "bundle", "calendar", "capture", "case", "document", "email", "folder", "intake", "job", "legal_change", "live", "matter", "meeting", "notification", "source", "sync"];
 
 /** One stream at a time. The browser reopens a dropped stream itself, but gives up when the server refuses it, so this carries on from there. */
 export function listen({ probe, onState, onEvents, onRecovered }: Report & { probe: () => Promise<unknown> }) {
@@ -125,12 +125,17 @@ const PARTS: Record<string, string> = {
   live: "meetings",
   sync: "integrations ops calendars calendar",
   calendar: "calendar calendar-changes calendar-events calendars calendar-syncs calendar-conflicts my-day meetings",
+  folder: "folders matters sources",
+  case: "matters folders sources meetings chronology allegations participants",
   intake: "intake my-day sources source-versions",
 };
 const WORK = "ops ai integrations";
 const PARTS_OF_WORK: [string, string][] = [
   ["sync.", "integrations ops sources documents folder-roots intake calendar calendar-events calendars meetings my-day"],
   ["calendar.", "ops calendar calendar-changes calendar-events calendars calendar-syncs calendar-conflicts my-day meetings"],
+  ["folder.", "ops folders matters sources"],
+  ["case.", "ops matters folders sources"],
+  ["hearing.", "ops meetings hearings matters"],
   ["notify.", "ops notifications my-day"],
   ["ops.", "ops"],
 ];

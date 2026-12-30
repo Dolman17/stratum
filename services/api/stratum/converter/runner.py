@@ -44,6 +44,8 @@ def _run(action: str, path: Path, mime: str) -> bytes:
         return run_local(action, path, mime)
     with path.open("rb") as fh:
         reply = httpx.post(f"{url}/{action}", content=fh, headers={"X-Mime": mime}, timeout=get_settings().extraction_timeout_seconds + 10)
+    if reply.status_code == 404:  # A converter from an earlier release.
+        raise ConversionError("The file converter needs updating before it can read this file")
     if reply.status_code == 422:
         raise ConversionError(reply.text[:300])
     reply.raise_for_status()
@@ -52,6 +54,19 @@ def _run(action: str, path: Path, mime: str) -> bytes:
 
 def extract(path: Path, mime: str) -> list[dict[str, Any]]:
     return json.loads(_run("extract", path, mime))
+
+
+def unpack(path: Path, mime: str) -> bytes:
+    return _run("unpack", path, mime)
+
+
+def recognise(path: Path, mime: str, pages: list[int]) -> list[dict[str, Any]]:
+    """Text recognition for a few pages at a time, so that a long scan never meets the time limit of one call."""
+    return json.loads(_run("ocr:" + ",".join(map(str, pages)), path, mime))
+
+
+def picture(path: Path, page: int) -> bytes:
+    return _run(f"page:{page}", path, "application/pdf")
 
 
 def to_pdf(path: Path, mime: str) -> bytes:

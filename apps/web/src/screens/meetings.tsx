@@ -5,6 +5,7 @@ import { useClients, useGet, useSession } from "@/lib/data";
 import { addDays, date, isoDay, label, time } from "@/lib/format";
 import { Field, FormBtn, type FieldDef } from "@/ui/form";
 import { Empty, Load, Page, Section, Status } from "@/ui/kit";
+import { Hearings } from "./hearing";
 
 export const MEETING_TYPES = ["general", "investigation_interview", "hearing", "appeal", "client_review", "mediation"] as const;
 export const meetingFields: FieldDef[] = [
@@ -41,6 +42,7 @@ export function Meetings() {
         <Field def={{ name: "q", label: "Search titles", required: true }} value={q} onChange={(v) => setQ(v as string)} />
         <Field def={{ name: "status", options: ["planned", "prepared", "in_progress", "completed", "cancelled"] }} value={status} onChange={(v) => setStatus(v as string)} />
       </div>
+      <Hearings />
       <Section title="Planned and past meetings"><MeetingTable params={{ q, status, limit: 100 }} empty={q || status ? "No meetings match." : "No meetings yet. Plan one, or prepare for an event from your calendar."} /></Section>
       <Section title="Calendar, next two weeks">
         <Load q={events} empty={<Empty>No calendar events. Connect Google Calendar in Settings to see them here.</Empty>}>{(rows) => <ul className="rows">{rows.map((e) => (

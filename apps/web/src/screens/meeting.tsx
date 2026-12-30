@@ -2,7 +2,7 @@ import { Bookmark, Mic, Pause, Play, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { del, patch, post, raw, upload, urlFor, type S } from "@/lib/api";
-import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
+import { useAct, useClients, useGet, useSession } from "@/lib/data";
 import { desktop, type CaptureStatus, type Device, type Spool } from "@/lib/desktop";
 import { bytes, clock, date, dateTime, label, time } from "@/lib/format";
 import { importRecording } from "@/lib/recording";
@@ -12,9 +12,12 @@ import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Empty, Facts, Load, Note, PageHead, Section, Status, Tabs } from "@/ui/kit";
 import { Panes } from "@/ui/panes";
 import { SourcePreview, type Locator } from "@/ui/source";
+import { HearingSetup, OpenPanel, ScriptTab, useHearing } from "./hearing";
+import { HearingPanel } from "./hearing-panel";
+import { RecordTab } from "./hearing-record";
 import { meetingFields } from "./meetings";
 
-type Tab = "prepare" | "live" | "transcript" | "minutes";
+type Tab = "prepare" | "script" | "live" | "transcript" | "record" | "minutes";
 export function Meeting() {
   const { id } = useParams();
   const q = useGet("/meetings/{id}", { id });
@@ -27,6 +30,8 @@ function View({ m }: { m: S["MeetingOut"] }) {
   const clients = useClients();
   const tab = (params.get("tab") as Tab | null) ?? (m.status === "completed" ? "transcript" : m.status === "in_progress" ? "live" : "prepare");
   const open = canWrite && m.status !== "cancelled";
+  const hearing = useHearing(m.id).data;
+  const chairing = !!hearing && hearing.state !== "not_set_up";
   return (
     <Panes contextName="Evidence to hand" context={<PackPane m={m} open={open} />}>
       <PageHead title={m.title} sub={<span className="flex flex-wrap gap-x-4"><span>{dateTime(m.starts_at)}{m.ends_at && `–${time(m.ends_at)}`}</span><Link to={`/clients/${m.client_id}`}>{clients.name(m.client_id)}</Link>{m.matter_id && <Link to={`/matters/${m.matter_id}?tab=meetings`}>Open matter</Link>}<Status value={m.status} /></span>} />
@@ -36,9 +41,11 @@ function View({ m }: { m: S["MeetingOut"] }) {
         {open && m.status !== "completed" && <Act run={() => post("/meetings/{id}/complete", { id: m.id })} done="Meeting finished">Finish meeting</Act>}
         {open && ["planned", "prepared"].includes(m.status) && <Act kind="quiet" run={() => patch("/meetings/{id}", { id: m.id }, { status: "cancelled" }, m.version)} done="Meeting cancelled" confirm={{ title: "Cancel this meeting?", text: "It stays in the record as cancelled. Stratum does not tell the other people: contact them yourself.", action: "Cancel meeting" }}>Cancel meeting</Act>}
       </div>
-      <Tabs name="Meeting stages" value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={[["prepare", "Prepare"], ["live", "Live"], ["transcript", "Transcript"], ["minutes", "Minutes and actions"]]} />
+      <Tabs name="Meeting stages" value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={[["prepare", "Prepare"], ...(chairing || tab === "script" ? [["script", "Script"] as const] : []), ["live", "Live"], ["transcript", "Transcript"], ...(chairing || tab === "record" ? [["record", "Hearing record"] as const] : []), ["minutes", "Minutes and actions"]]} />
       <div className="p-6" role="tabpanel" aria-label={label(tab)}>
         {tab === "prepare" && <Prepare m={m} open={open} />}
+        {tab === "script" && <ScriptTab m={m} open={open} />}
+        {tab === "record" && <RecordTab m={m} open={open} />}
         {tab === "live" && <Live m={m} open={open} />}
         {tab === "transcript" && <Transcripts m={m} open={open} />}
         {tab === "minutes" && <Minutes m={m} open={open} />}
@@ -54,6 +61,7 @@ function Prepare({ m, open }: P) {
   const set = (i: number, state: string) => act(() => patch("/meetings/{id}", { id: m.id }, { checklist: list.map((c, n) => (n === i ? { ...c, state } : c)) }, m.version));
   return (
     <>
+      <HearingSetup m={m} open={open} />
       <Section title="Recording and permission" action={open && <FormBtn text="Change" title="Recording and permission" action="Save" done="Saved" initial={m} intro="Tell everyone before you record, and say why. Some meetings should not be recorded at all."
         fields={[{ name: "capture_mode", label: "Capture", required: true, options: [["none", "No recording"], ["recording_only", "Record, then transcribe afterwards"], ["live_transcript", "Record with a live transcript"], ["suggestions", "Live transcript with suggested questions"]] }, { name: "capture_permission", label: "Permission", required: true, options: [["not_requested", "Not asked yet"], ["granted", "Everyone was told and agreed"], ["denied", "Someone refused"]] }, { name: "permission_note", label: "Who agreed, and how", type: "textarea", rows: 3 }]} save={(v) => patch("/meetings/{id}", { id: m.id }, v, m.version)} />}>
         <Facts rows={[["Capture", { none: "No recording", recording_only: "Record, then transcribe afterwards", live_transcript: "Record with a live transcript", suggestions: "Live transcript with suggested questions" }[m.capture_mode]], ["Permission", <Status key="p" value={m.capture_permission === "granted" ? "granted" : m.capture_permission === "denied" ? "denied" : "missing"}>{{ granted: "Everyone was told and agreed", denied: "Someone refused. Do not record", not_requested: "Not asked yet" }[m.capture_permission]}</Status>], ["Detail", m.permission_note]]} />
@@ -115,14 +123,13 @@ function Live({ m, open }: P) {
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const at = () => (mine ? mine.elapsed_ms : started ? Date.now() - started : 0);
-  const toast = useToast();
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center gap-4">
         <time className="font-mono text-3xl" aria-label="Time since the start">{clock(at())}</time>
         {!mine && (started ? <Btn onClick={() => { sessionStorage.removeItem(`timer.${m.id}`); setStarted(null); }}>Reset timer</Btn> : <Btn disabled={!open} onClick={() => { const now = Date.now(); sessionStorage.setItem(`timer.${m.id}`, String(now)); setStarted(now); }}>Start timer</Btn>)}
         <AddBookmark m={m} open={open} at={at} />
-        {desktop.available && <Btn onClick={() => desktop.call("open_panel", { meetingId: m.id }).catch((e) => toast(explain(e), true))}>Open private panel</Btn>}
+        <OpenPanel id={m.id} />
       </div>
       {desktop.available ? <Recorder m={m} open={open} status={capture} /> : <div className="mb-6"><Note>Recording both sides of a call needs the Stratum Windows app. In a browser you can keep time, add bookmarks, tick off questions, and import a recording afterwards.</Note></div>}
       <div className="grid gap-x-10 xl:grid-cols-2"><Questions m={m} open={open} live at={at} /><div><LiveTranscript m={m} /><Bookmarks m={m} open={open} /></div></div>
@@ -201,17 +208,23 @@ export function PrivatePanel() {
   const id = params.get("meeting") ?? "";
   const { canWrite } = useSession();
   const q = useGet("/meetings/{id}", { id }, { enabled: !!id });
+  const hearing = useHearing(id);
   const capture = useCapture();
   const [t0] = useState(() => Number(sessionStorage.getItem(`timer.${id}`)) || Date.now());
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const at = () => (capture?.meeting_id === id ? capture.elapsed_ms : Date.now() - t0);
+  const recording = capture && ["recording", "paused"].includes(capture.state) && <p role="status" className={capture.state === "recording" ? "text-bad" : "text-warn"}>{label(capture.state)}</p>;
+  if (q.data && hearing.data && hearing.data.state !== "not_set_up") {
+    const m = q.data;
+    return <HearingPanel m={m} h={hearing.data} open={canWrite} time={<span className="flex shrink-0 items-center gap-3">{recording}<time className="font-mono text-lg">{clock(at())}</time></span>} more={<><AddBookmark m={m} open={canWrite} at={at} /><div className="mt-5"><Questions m={m} open={canWrite} live at={at} /><LiveTranscript m={m} /></div></>} />;
+  }
   return (
     <main className="h-full overflow-y-auto p-4">
       <Load q={q} empty={<Empty>Open this panel from a meeting.</Empty>}>{(m) => (
         <>
           <div className="mb-2 flex items-center justify-between gap-3"><h1 className="truncate !text-base">{m.title}</h1><time className="font-mono text-lg">{clock(at())}</time></div>
-          {capture && ["recording", "paused"].includes(capture.state) && <p role="status" className={capture.state === "recording" ? "text-bad" : "text-warn"}>{label(capture.state)}</p>}
+          {recording}
           <p className="mb-4 text-[13px] text-muted">Windows is asked to hide this panel from screen sharing. That is not guaranteed: check with a test share first.</p>
           <AddBookmark m={m} open={canWrite} at={at} />
           <div className="mt-5"><Questions m={m} open={canWrite} live at={at} /><LiveTranscript m={m} /></div>

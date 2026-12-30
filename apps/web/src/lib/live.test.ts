@@ -210,6 +210,10 @@ it("refreshes only what an event can change, and everything when it is not known
   expect(hit("job", { kind: "sync.gmail", status: "running" }, "/ops/jobs")).toBe(true);
   expect(hit("job", { kind: "sync.gmail", status: "running" }, "/matters/{id}")).toBe(false);
   expect(hit("job", { kind: "document.publish", status: "succeeded" }, "/documents/{id}/exports")).toBe(true);
+  expect(hit("folder", {}, "/folders")).toBe(true);
+  expect(hit("case", {}, "/matters/{id}/register")).toBe(true);
+  expect(hit("job", { kind: "hearing.write", status: "succeeded" }, "/meetings/{id}/script")).toBe(true);
+  expect(hit("job", { kind: "case.read", status: "succeeded" }, "/time")).toBe(false);
   expect(hit("live", {}, "/meetings/{id}/live")).toBe(true);
   expect(hit("something_new", {}, "/anything")).toBe(true);
 });

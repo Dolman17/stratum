@@ -36,6 +36,8 @@ def scoped(ctx: Ctx, stmt: Select, client_id: uuid.UUID, matter_id: uuid.UUID | 
         allowed = in_matter
         if ctx.is_owner or client_id in ctx.clients:
             allowed = or_(in_matter, (S.kind == "policy") & (S.access_scope == "client"))
+        left_out = select(m.CaseDocument.source_id).where(m.CaseDocument.matter_id == matter_id, m.CaseDocument.excluded, m.CaseDocument.source_id.is_not(None))
+        stmt = stmt.where(S.id.not_in(left_out))
     else:
         ctx.full_client(client_id)
         allowed = S.access_scope == "client"

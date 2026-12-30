@@ -369,6 +369,9 @@ def sync_dropbox(db: Session, row: m.Job) -> dict[str, Any]:
     return totals
 
 
+OWN = m.Source.external_id.not_like("folder:%")  # Files of a case folder belong to that link, which follows them itself.
+
+
 def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.ClientFolderRoot) -> dict[str, Any]:
     require(account, "files_read", "read files")
     api, position = api_for(db, account), cursor_row(db, account, f"dropbox:{root.id}")
@@ -380,6 +383,8 @@ def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.C
         fresh = True
     stats = {"added": 0, "updated": 0, "moved": 0, "deleted": 0, "skipped": 0}
     seen: set[str] = set()
+    # A folder that was given to a case or a library is not also filed under the whole client, not even after it was unlinked.
+    apart = list(db.scalars(select(m.FolderLink.path).where(m.FolderLink.client_id == root.client_id, m.FolderLink.namespace.is_(None))))
     # Deletions come first, so a move (delete plus add with the same file ID) ends as active.
     for e in sorted(entries, key=lambda x: x[".tag"] != "deleted"):
         path = e["path_display"]
@@ -387,7 +392,7 @@ def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.C
             stats["skipped"] += 1
             continue
         if e[".tag"] == "deleted":
-            for gone in db.scalars(select(m.Source).where(m.Source.provider == "dropbox", m.Source.client_id == root.client_id, m.Source.state == "active", (m.Source.path.ilike(path.replace("%", "\\%").replace("_", "\\_"))) | (m.Source.path.ilike(path.replace("%", "\\%").replace("_", "\\_") + "/%")))):
+            for gone in db.scalars(select(m.Source).where(m.Source.provider == "dropbox", m.Source.client_id == root.client_id, m.Source.state == "active", OWN, (m.Source.path.ilike(path.replace("%", "\\%").replace("_", "\\_"))) | (m.Source.path.ilike(path.replace("%", "\\%").replace("_", "\\_") + "/%")))):
                 gone.state = "deleted_at_origin"  # The preserved copy stays, subject to retention.
                 stats["deleted"] += 1
             continue
@@ -396,6 +401,9 @@ def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.C
         source: m.Source | None
         external = f"dropbox:{e['id']}"
         seen.add(external)
+        if any(inside(path, x) for x in apart):
+            stats["skipped"] += 1
+            continue
         source = db.scalar(select(m.Source).where(m.Source.provider == "dropbox", m.Source.external_id == external))
         if source and source.client_id != root.client_id:
             stats["skipped"] += 1  # Moved between client folders at Dropbox: evidence never changes client by itself.
@@ -431,7 +439,7 @@ def _sync_root(db: Session, row: m.Job, account: m.IntegrationAccount, root: m.C
         db.commit()
         heartbeat(db, row)
     if fresh:  # A full listing also shows what is missing.
-        for source in db.scalars(select(m.Source).where(m.Source.provider == "dropbox", m.Source.client_id == root.client_id, m.Source.state == "active")):
+        for source in db.scalars(select(m.Source).where(m.Source.provider == "dropbox", m.Source.client_id == root.client_id, m.Source.state == "active", OWN)):
             if source.path and inside(source.path, root.path) and source.external_id not in seen:
                 source.state = "missing"
                 stats["deleted"] += 1

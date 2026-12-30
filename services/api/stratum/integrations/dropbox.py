@@ -54,6 +54,41 @@ def metadata(api: Api, path: str) -> dict[str, Any] | None:
         return None
 
 
+# --- Folders that a person chose for a case ----------------------------------------------------------------------
+def _root(namespace: str | None) -> dict[str, str]:
+    """Team folders are only visible from the team's own root. A personal account needs nothing."""
+    return {"Dropbox-API-Path-Root": _arg({".tag": "root", "root": namespace})} if namespace else {}
+
+
+def _rpc(api: Api, name: str, body: dict[str, Any], namespace: str | None) -> dict[str, Any]:
+    return api.request("POST", f"{RPC}/files/{name}", json=body, headers=_root(namespace)).json()
+
+
+def team_space(api: Api) -> str | None:
+    info = api.request("POST", f"{RPC}/users/get_current_account").json().get("root_info") or {}
+    root, home = info.get("root_namespace_id"), info.get("home_namespace_id")
+    return str(root) if root and root != home else None
+
+
+def folder(api: Api, path: str, namespace: str | None) -> dict[str, Any] | None:
+    """A folder by its path or its lasting ID. None when it is not there, or is not a folder."""
+    try:
+        found = _rpc(api, "get_metadata", {"path": path}, namespace)
+    except Conflict:
+        return None
+    return found if found.get(".tag") == "folder" else None
+
+
+def page(api: Api, path: str, namespace: str | None, cursor: str | None, recursive: bool, limit: int = 500) -> dict[str, Any]:
+    """One page of a listing, or of the changes since a cursor. The caller stores it before it asks for the next."""
+    if cursor is None:
+        return _rpc(api, "list_folder", {"path": path, "recursive": recursive, "include_deleted": False, "limit": limit}, namespace)
+    try:
+        return _rpc(api, "list_folder/continue", {"cursor": cursor}, namespace)
+    except Conflict as exc:
+        raise CursorExpired("Dropbox asked for a fresh folder listing") from exc
+
+
 def upload(api: Api, path: str, data: bytes, rev: str | None) -> dict[str, Any]:
     """Create a file, or update exactly revision ``rev``. Never overwrites something else."""
     mode: Any = {".tag": "update", "update": rev} if rev else "add"

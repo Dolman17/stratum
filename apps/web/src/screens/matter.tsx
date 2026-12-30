@@ -19,6 +19,8 @@ import { MeetingTable, NewMeeting } from "./meetings";
 import { SettlementTab } from "./settlement";
 import { SourceTable, UploadSource } from "./source";
 import { TimeTable, LogTime } from "./time";
+import { CaseFolders } from "./case-folders";
+import { AskCase, CaseTranscripts, Register, Suggestions } from "./register";
 
 type Tab = "advice" | "assignment" | "settlement" | "chronology" | "evidence" | "allegations" | "meetings" | "tasks" | "documents" | "findings" | "time";
 
@@ -114,6 +116,11 @@ function Covered({ cell }: { cell?: Quote[] }) {
 function MatterDocuments({ m, open }: TabProps) {
   return (
     <>
+      <CaseFolders clientId={m.client_id!} matterId={m.id} open={open} />
+      <Register matterId={m.id} open={open} />
+      <Suggestions matterId={m.id} open={open} />
+      <AskCase matterId={m.id} open={open} />
+      <CaseTranscripts matterId={m.id} open={open} />
       <Section title="Documents you are writing" action={open && <NewDocument clientId={m.client_id!} matterId={m.id} />}><DocumentTable params={{ matter_id: m.id, limit: 100 }} empty="No documents yet. Start one from an approved template." /></Section>
       <Section title="Sources" action={open && <UploadSource clientId={m.client_id!} matterId={m.id} />}><SourceTable params={{ matter_id: m.id, client_id: m.client_id!, limit: 200 }} empty="No sources yet. Upload the original files. They are never changed." /></Section>
     </>

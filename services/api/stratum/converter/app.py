@@ -1,5 +1,6 @@
 """HTTP wrapper for the network-isolated converter container."""
 
+import re
 import tempfile
 from pathlib import Path
 
@@ -21,7 +22,7 @@ def health() -> dict[str, str]:
 
 @app.post("/{action}")
 async def convert(action: str, request: Request) -> Response:
-    if action not in ("extract", "pdf"):
+    if action not in ("extract", "pdf", "unpack") and not re.fullmatch(r"ocr:\d{1,4}(,\d{1,4}){0,19}|page:[1-9]\d{0,4}", action):
         return PlainTextResponse("Unknown action", 404)
     with tempfile.TemporaryDirectory() as tmp:
         path, size = Path(tmp) / "in", 0

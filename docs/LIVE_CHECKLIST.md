@@ -36,6 +36,20 @@ Before: a backup made today, `sudo /usr/local/sbin/stratum-storage-check` passes
 - [ ] An edit makes a new version; a rename keeps the record; a deletion keeps the evidence and marks it
 - [ ] Publishing never replaces an existing file
 
+## Hearings
+Use a made-up case and a test folder in Dropbox. The steps are in [HEARING_PANEL.md](HEARING_PANEL.md).
+- [ ] After the upgrade, clients, matters, meetings and the older Dropbox folders are as they were
+- [ ] A test folder with folders inside is linked, and the number of files matches Dropbox
+- [ ] A Word file, a PDF, a scan, a spreadsheet and an Outlook message are each read. What cannot be read is named
+- [ ] **Sync now** a second time adds nothing. An edited file becomes version 2, and a deleted one is marked
+- [ ] A file of another case is never found from this case
+- [ ] A hearing is confirmed, and its script appears by itself six hours before. Note how long it took
+- [ ] Five references open the right passage. Findings make sense, and note what the model missed
+- [ ] The panel stays readable after `docker compose stop ollama`. Start it again with `docker compose start ollama`
+- [ ] A Teams transcript saved in a folder inside the case folder becomes a record, and the answers are under the right questions
+- [ ] On Windows: the panel stays above Teams, evidence opens inside it, keys work, and closing and opening it returns to the same place
+- [ ] On Windows: a test share shows whether the panel is hidden. Do not rely on it
+
 ## Microsoft Teams
 - [ ] Transcript from a meeting that you organised, with administrator consent
 - [ ] A client-hosted meeting: the refusal is explained and manual import works

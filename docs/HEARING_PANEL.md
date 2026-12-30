@@ -1,0 +1,126 @@
+# Hearings: folders, scripts and records
+How Stratum reads a case folder, prepares the chair's script and turns a transcript into a record. The reasons are in [ADR-0013](adr/0013-hearings.md).
+
+Everything here is a draft for you. Stratum never says what the outcome should be, whether somebody is believable, or what sanction fits.
+
+## Link a case folder
+1. Connect Dropbox once in Settings, Connections. **Connect: read only** is enough.
+2. Open the case, then **Documents**, **Link Dropbox folder**. Choose the account and look through the folders, or type the path.
+3. Check what Stratum found, and choose **Link this folder**.
+
+Success looks like this: the folder says **Up to date** with the time of the last complete check, and every file is in the **Document register**.
+
+- **One folder, one case.** A folder that is in use for another case, or that is inside or above one, is refused.
+- **Policies and templates** can be linked for a client. Choose there which cases may use them. No other case can.
+- **Stratum only reads.** It never changes, moves, deletes or shares anything at Dropbox.
+- **Leave out** takes names or patterns below the folder, such as `Old/*`.
+- **Pause** stops checking. **Unlink** stops it for good: the documents leave the searches and scripts of the case, and what was already cited can still be opened.
+- The folder that is set for a whole client in Connections works exactly as before. It is a separate thing.
+
+## Check that everything was read
+The top of the **Document register** says how many documents were read and names each one that was not, with the reason. A script made with gaps says so.
+
+| It says | It means |
+|---|---|
+| Analysed | The local model read every part |
+| Searchable, not analysed | The text is there and can be searched. The model has not read all of it |
+| Read from a scan | The words were recognised in a picture. Check them against the page, which you can show beside the text |
+| Failed | It could not be read. The reason is given. **Try again** after you fix it |
+| Left out | You left it out |
+
+**Policies:** Stratum does not assume that the newest policy applied. It asks you to confirm the version that was in force at the time.
+
+**Findings** that the model suggests wait for your decision. Each one shows the passage that it came from. A statement whose words are not in the document is thrown away.
+
+**Recordings** in a folder are never turned into text by themselves. You choose **Transcribe** and say who agreed.
+
+## Confirm that you chair a hearing
+A meeting that looks like a hearing appears in **Meetings** under **Are these hearings that you chair?** Choose **Yes, I chair it**, or **Not mine to chair**. Being invited, or being the organiser, is not enough for Stratum to assume it. A recorded appointment as chair of the case is.
+
+Six hours before the start, the script is prepared: folders are checked, new documents are read, and the script is written. A hearing at 10:30 is prepared at 04:30.
+
+- If less than six hours are left, it starts at once.
+- If the server was off, it catches up when it starts.
+- If the hearing moves, the time moves too. If it is cancelled, preparation stops.
+- The same event in two calendars makes one script. Each date of a series is a hearing of its own.
+- **Prepare now** does it straight away. **Stop preparing** stops it.
+- Meetings from before this release are never prepared unless you ask.
+
+You get a message when the script is ready, or when it needs your attention.
+
+## The script
+- The small labels, such as **E3**, open the exact passage in the version that was used.
+- A statement that Stratum cannot link to a document says **Not verified. Ask it as an open question**.
+- **Edit script** saves a new version. Earlier versions stay.
+- New evidence never changes your script. It appears as **suggested changes**, which you accept, change or dismiss.
+
+## The panel
+Choose **Open private panel** in the meeting. In the Windows app the panel stays above other windows. In a browser it is a separate small window, which Windows can cover.
+
+- Evidence opens inside the panel. When you close it, you are back at the same place.
+- Keys, while the script has the focus: ↓ or N next, ↑ or P previous, E evidence, Esc close, C covered, S skip, F flag.
+- Notes and marks are optional. Nothing is recorded when you choose **Start**: it only keeps the time.
+- It works when the AI service is stopped, and keeps showing the open script when the connection drops. Marks made then are saved when it returns, as long as the window stays open.
+- **Windows is asked to hide the panel from screen sharing. That is not guaranteed.** Check with a test share first. In a browser there is no hiding at all.
+
+## The hearing record
+Save the transcript anywhere inside the case folder, or upload it. VTT, SRT, DOCX and TXT are read. Stratum recognises a transcript by what is in it, not by its name, and matches it to the hearing by the date, the speakers and the questions. If it is not sure, it asks you. The same transcript is not imported twice, also not in another form.
+
+The record is shown under the script, with the full transcript beside it:
+
+- **By question:** what was asked and answered, in the words of the transcript, with the line numbers.
+- **In order:** everything as it happened, also what was not planned.
+- **Full transcript.**
+
+**No match found does not mean that a question was not asked.** It means that Stratum did not find it. Gaps, unclear words and unknown speakers are named.
+
+To check it: choose a line number to correct words or a speaker, or **Change** to change what belongs to a question. The original transcript is never changed. A correction makes a new version, and the changes to the record are shown for you to accept.
+
+**Approve record** when it is right. Tick only what may be used for the outcome. **Copy to minutes** makes a draft of the minutes.
+
+**Your private review** is for your own thoughts and possible follow-ups. Only you see it. It is never part of the record, the minutes, an export or an outcome draft. It is found in a request for personal data, because the law may cover it. Decide with advice what to disclose.
+
+## Settings
+Settings, **Meetings and hearings**: automatic preparation, the lead time (6 hours), how long to wait for documents (45 minutes), suggestions, transcripts, messages, local AI, and for folders the interval (5 minutes), subfolders and what to leave out.
+
+## Limits
+- Reading quality depends on the local model and on the graphics card. Very long case files can take hours the first time. Unchanged documents are not read again. Link the folder well before the hearing.
+- One question to the model covers about 9,000 characters. Long documents take several. A part that could not be read is counted and named.
+- Scans are read in English only, by Tesseract. Handwriting is mostly not recognised.
+- An outside AI provider is never used here, whatever is chosen for other AI buttons.
+- Photos in HEIC format, password-protected files and online-only files such as Dropbox Paper are listed as not readable.
+- A file at Dropbox has the same size limit as an upload.
+
+## What is kept
+Scripts, records, corrections and the private review belong to the case. **Remove permanently** on the case or meeting removes them, unless a legal hold is in place. Exports made earlier and older backups follow the rules in [OPERATIONS.md](OPERATIONS.md).
+
+The audit log says who did what and when. It holds no text from documents or transcripts.
+
+## If something goes wrong
+| What you see | What to do |
+|---|---|
+| Needs a new sign-in | Reconnect Dropbox in Settings, Connections. Nothing is lost |
+| The folder was moved or cannot be found | Choose **Change** and pick it again |
+| Not up to date for a long time | **Sync now**. If that fails, Settings, Jobs gives the reason |
+| Documents stay "Searchable, not analysed" | The local model is not ready: `infra/stratum.sh logs ollama`. It goes on by itself afterwards |
+| Script ready, with gaps | Open the register. Fix or leave out what it names, then **Prepare again** |
+| A transcript waits for a choice | Case, Documents, **Hearing transcripts**: choose the hearing |
+
+## For the server
+**What is new:** the database update `0008`, which only adds tables and columns, and Tesseract with its English data inside the converter image. There is no new container, port, volume or outside service. Dropbox needs no new permission: `account_info.read`, `files.metadata.read` and `files.content.read`.
+
+**Order:** the server first, then the Windows app, because the app contains the screens. Use the usual upgrade in [OPERATIONS.md](OPERATIONS.md). It makes a backup and updates the database before the new version starts.
+
+**Check afterwards:** work through "Hearings" in [LIVE_CHECKLIST.md](LIVE_CHECKLIST.md).
+
+**Going back:** `infra/stratum.sh rollback` starts the older version. That version ignores the new tables, so nothing is lost and the data is there again after the next upgrade. Taking the database itself back to `0007` deletes folder links, registers, findings, scripts, records and private reviews. Do that only by restoring the backup that the upgrade made.
+
+## The walkthrough with made-up data
+It runs one hearing from the folder to the approved record, against the real API, worker, scheduler and screens. Dropbox and the local model are simulated by `tests/hearing/pretend.py`.
+```bash
+npm run build
+```
+```bash
+SHOTS=/tmp/hearing npx playwright test -c tests/hearing/playwright.config.ts
+```
+Success is "10 passed", and 22 pictures in `/tmp/hearing`. It needs PostgreSQL and Redis on this computer, Tesseract, and the Python environment from `uv sync`. It makes its own database, `stratum_hearing`.

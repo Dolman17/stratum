@@ -22,6 +22,8 @@ MAX_MEMBERS = 10_000
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+MSG = "application/vnd.ms-outlook"
+ZIP = "application/zip"
 OFFICE = {DOCX: ".docx", XLSX: ".xlsx", PPTX: ".pptx"}
 
 
@@ -61,7 +63,26 @@ def _pdf(path: Path) -> list[dict[str, Any]]:
             raise ConversionError("The PDF is password protected")
         if doc.page_count > MAX_PAGES:
             raise ConversionError("The PDF has too many pages")
-        return [{"page": i + 1, "text": doc[i].get_text("text", sort=True)} for i in range(doc.page_count)]
+        return [_pdf_page(doc[i], i + 1) for i in range(doc.page_count)]
+
+
+def _pdf_page(page: Any, number: int) -> dict[str, Any]:
+    """The words, and where each line stands. A page that is only a picture is marked, so that its text can be recognised."""
+    text = page.get_text("text", sort=True)
+    spans, at = [], 0
+    for block in page.get_text("dict", sort=True)["blocks"]:
+        for line in block.get("lines", []):
+            words = "".join(s["text"] for s in line["spans"]).strip()
+            found = text.find(words, at) if words else -1
+            if found < 0 and words:
+                found = text.find(words)
+            if found >= 0:
+                spans.append([found, found + len(words), [round(x, 1) for x in line["bbox"]]])
+                at = found + len(words)
+    out = {"page": number, "text": text, "layout": {"kind": "area", "width": round(page.rect.width, 1), "height": round(page.rect.height, 1), "spans": spans}}
+    if len(text.strip()) < 20 and (page.get_images() or page.get_drawings()):
+        out["scanned"] = True
+    return out
 
 
 def _docx(path: Path) -> list[dict[str, Any]]:
@@ -72,13 +93,28 @@ def _docx(path: Path) -> list[dict[str, Any]]:
         doc = Document(str(path))
     except Exception as exc:
         raise ConversionError("The Word document could not be opened") from exc
-    parts = []
+    parts: list[str] = []
+    spans: list[list[Any]] = []
+    at, paragraph, table, heading = 0, 0, 0, ""
+
+    def add(text: str, place: dict[str, Any]) -> None:
+        nonlocal at
+        parts.append(text)
+        if text.strip():
+            spans.append([at, at + len(text), {**place, **({"heading": heading} if heading else {})}])
+        at += len(text) + 1
+
     for block in doc.iter_inner_content():
         if isinstance(block, Table):
-            parts += [" | ".join(c.text.strip() for c in row.cells) for row in block.rows]
+            table += 1
+            for n, row in enumerate(block.rows):
+                add(" | ".join(c.text.strip() for c in row.cells), {"table": table, "row": n + 1})
         else:
-            parts.append(block.text)
-    return [{"page": None, "text": "\n".join(parts)}]
+            paragraph += 1
+            if block.text.strip() and (block.style is not None and (block.style.name or "").startswith(("Heading", "Title"))):
+                heading = block.text.strip()[:120]
+            add(block.text, {"paragraph": paragraph})
+    return [{"page": None, "text": "\n".join(parts), "layout": {"kind": "paragraph", "spans": spans}}]
 
 
 def _xlsx(path: Path) -> list[dict[str, Any]]:
@@ -88,18 +124,30 @@ def _xlsx(path: Path) -> list[dict[str, Any]]:
         book = load_workbook(path, read_only=True, data_only=True)
     except Exception as exc:
         raise ConversionError("The spreadsheet could not be opened") from exc
+    from openpyxl.utils import get_column_letter
+
     out = []
     for index, sheet in enumerate(book.worksheets):
         rows, size = [f"Sheet: {sheet.title}"], 0
-        for row in sheet.iter_rows(values_only=True):
-            line = " | ".join("" if v is None else str(v) for v in row).strip(" |")
+        spans: list[list[Any]] = []
+        at = len(rows[0]) + 1
+        for number, row in enumerate(sheet.iter_rows(values_only=True), 1):
+            cells = ["" if v is None else str(v) for v in row]
+            whole = " | ".join(cells)
+            line = whole.strip(" |")
             if line:
+                start = at - (len(whole) - len(whole.lstrip(" |")))
+                for column, value in enumerate(cells, 1):
+                    if value.strip():
+                        spans.append([max(at, start), min(at + len(line), start + len(value)), f"{get_column_letter(column)}{number}"])
+                    start += len(value) + 3
                 rows.append(line)
                 size += len(line)
+                at += len(line) + 1
             if size > MAX_TEXT // 10:
                 rows.append("[Remaining rows were not extracted]")
                 break
-        out.append({"page": index + 1, "text": "\n".join(rows)})
+        out.append({"page": index + 1, "text": "\n".join(rows), "layout": {"kind": "cell", "sheet": sheet.title, "spans": spans}})
     return out
 
 
@@ -144,7 +192,12 @@ def _email(path: Path) -> list[dict[str, Any]]:
     if body is not None:
         content = body.get_content()
         text = html_text(content) if body.get_content_type() == "text/html" else content
-    return [{"page": None, "text": f"{head}\n\n{text}"}]
+    return [_message(head, text, str(msg["Subject"] or ""), str(msg["Date"] or ""), str(msg["From"] or ""))]
+
+
+def _message(head: str, text: str, subject: str, sent: str, sender: str) -> dict[str, Any]:
+    spans = [[0, len(head), {"part": "header"}], [len(head) + 2, len(head) + 2 + len(text), {"part": "message"}]]
+    return {"page": None, "text": f"{head}\n\n{text}", "layout": {"kind": "email", "subject": subject[:200], "sent": sent[:80], "from": sender[:200], "spans": spans}}
 
 
 def extract(path: Path, mime: str) -> list[dict[str, Any]]:
@@ -160,6 +213,16 @@ def extract(path: Path, mime: str) -> list[dict[str, Any]]:
         pages = _pptx(path)
     elif mime == "message/rfc822":
         pages = _email(path)
+    elif mime == MSG:
+        from .mail import read_msg
+
+        found = read_msg(path)
+        pages = [_message(found["head"], found["text"], found["subject"], found["sent"], found["from"])]
+    elif mime in ("image/png", "image/jpeg"):
+        pages = [{"page": 1, "text": "", "scanned": True}]
+    elif mime == ZIP:
+        check_archive(path)
+        pages = [{"page": None, "text": ""}]
     elif mime == "text/html":
         pages = [{"page": None, "text": html_text(decode(path.read_bytes()))}]
     elif mime == "text/csv":
@@ -202,6 +265,7 @@ def text_to_pdf(text: str, title: str = "") -> bytes:
 
 
 def to_pdf(path: Path, mime: str) -> bytes:
+    """A PDF for reading and for bundles. The original stays as it is."""
     if mime == "application/pdf":
         data = path.read_bytes()
         _pdf(path)
