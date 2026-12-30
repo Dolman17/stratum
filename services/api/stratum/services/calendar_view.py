@@ -11,7 +11,7 @@ from sqlalchemy import or_, select
 
 from .. import models as m
 from ..context import Ctx
-from ..errors import ApiError
+from ..errors import ApiError, conflict
 from ..integrations import calendar_write
 from . import reports
 from .clock import zone
@@ -175,6 +175,17 @@ def event(ctx: Ctx, id_: uuid.UUID) -> CalendarEventDetail:
         calendar=calendar.name if calendar and ctx.is_owner else None, account=account.external_account if account and ctx.is_owner else None, also_in=also, client=client[0].name if client else None, client_id=e.client_id, matter_id=e.matter_id,
         meeting_id=meeting[0].id if meeting else None, copies=copies, can_change=not why, why_not=why or None,
     )  # fmt: skip
+
+
+def original(ctx: Ctx, e: m.CalendarEvent) -> m.CalendarEvent:
+    """The event itself, or the one that it is a copy of. A meeting record never hangs on a copy, which can say only "Busy" and may be deleted by a rule."""
+    link = ctx.db.scalar(select(L).where(L.label == e.label)) if e.label else None
+    if link is None:
+        return e
+    source = ctx.all(E, E.calendar_id == link.source_calendar_id, E.external_id == link.source_external_id, limit=1)
+    if not source:
+        raise conflict("copy_without_original", "This is a copy, and its original is not in Stratum")
+    return source[0]
 
 
 def writable(ctx: Ctx) -> list[WritableCalendarOut]:

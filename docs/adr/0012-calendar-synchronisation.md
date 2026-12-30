@@ -71,3 +71,8 @@ Approved by the owner on 29 December 2026, to be built in stages. This record sa
 **The names of calendars and accounts, copies and changes are for the owner only.** Others get the events of their clients and the provider.
 
 **It asks the same rules that a write obeys** whether an event can be changed, so the button and the refusal cannot disagree.
+
+## Meetings
+**A preparation pack keeps matters apart.** A pack about a matter lists only that matter's records, and a pack without a matter lists none of any matter, because someone with access to one matter can open its packs.
+
+**A pack repeats titles, so it is removed with what it names.** This is how saved reports are handled too.

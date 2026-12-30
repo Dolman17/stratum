@@ -5,13 +5,15 @@ import { patch, post } from "@/lib/api";
 import { useAct, useGet, useSession } from "@/lib/data";
 import { addDays, date, isoDay, label, longDate, plural, time } from "@/lib/format";
 import { FormBtn } from "@/ui/form";
-import { Act, Btn, Empty, Load, PageHead, Section, Status, Tabs } from "@/ui/kit";
+import { Act, Btn, Empty, Load, Note, PageHead, Section, Status, Tabs } from "@/ui/kit";
 import { Panes } from "@/ui/panes";
 import { Due, MatterRef } from "@/ui/records";
 import { MEETING_TYPES } from "./meetings";
 
 type Item = { kind: string; id: string; version?: number; title: string; starts_at?: string; ends_at?: string; due_at?: string | null; status?: string; join_url?: string | null; all_day?: boolean; client?: string; matter_id?: string | null; reference?: string | null; priority?: string; overdue?: boolean; basis?: string | null; waiting_for?: string | null; since?: string; link?: string };
-type Day = { date: string; agenda: Item[]; priorities: Item[]; waiting: Item[]; drafts: Item[]; commitments: Item[]; new_intake: number; pending_approvals: number };
+type Day = { date: string; agenda: Item[]; priorities: Item[]; waiting: Item[]; drafts: Item[]; commitments: Item[]; new_intake: number; pending_approvals: number; tomorrow?: Item[]; clashes?: Clash[]; to_prepare?: Item[] }  // The last three are missing from an older server.
+type WeekItem = { kind: string; id: string; title: string; at: string; all_day?: boolean; continues?: boolean; matter_id?: string | null };
+type Clash = { title: string; starts_at: string; ends_at: string | null };
 
 export function MyDay() {
   const [view, setView] = useState<"day" | "week" | "reports">("day");
@@ -39,19 +41,13 @@ export function MyDay() {
                 )}
                 <Captures />
                 <Section title="Agenda">
-                  {day.agenda.length === 0 ? <p className="text-muted">Nothing is scheduled. Meetings that you plan here and events from Google Calendar appear in this list.</p> : (
-                    <ol className="rows">
-                      {day.agenda.map((a) => (
-                        <li key={a.kind + a.id} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-3 py-3">
-                          <span className="font-mono text-[13px]">{a.all_day ? "All day" : `${time(a.starts_at)}–${time(a.ends_at)}`}</span>
-                          <div><p className="font-medium">{a.kind === "meeting" ? <Link to={`/meetings/${a.id}`}>{a.title}</Link> : a.title}</p><MatterRef matter={a} /></div>
-                          <span className="flex items-center gap-2">{a.join_url && <a className="btn" href={a.join_url} target="_blank" rel="noreferrer">Join</a>}
-                            {a.kind !== "meeting" && canWrite && <FormBtn text="Prepare" title="Prepare for this event" action="Create meeting" done="Meeting created" initial={{ meeting_type: "general" }} fields={[{ name: "client_id", label: "Client", type: "client", required: true }, { name: "matter_id", label: "Matter", type: "matter" }, { name: "meeting_type", label: "Type of meeting", options: MEETING_TYPES, required: true }]} save={(v) => post("/calendar-events/{id}/meeting", { id: a.id }, v as never)} />}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
+                  {!!day.clashes?.length && <div className="mb-3"><Note><span className="block font-medium">At the same time, today or tomorrow</span>{day.clashes.map((c, n) => <span key={n} className="block">{c.title}, {date(c.starts_at)} {c.ends_at ? `${time(c.starts_at)}–${time(c.ends_at)}` : `from ${time(c.starts_at)}`}</span>)}</Note></div>}
+                  <Agenda items={day.agenda} on={on} none="Nothing is scheduled. Meetings that you plan here and events from your calendars appear in this list." />
                 </Section>
+                {day.tomorrow && <Section title={on === isoDay() ? "Tomorrow" : longDate(`${addDays(on, 1)}T12:00Z`)}><Agenda items={day.tomorrow} on={addDays(on, 1)} none="Nothing is scheduled." /></Section>}
+                {!!day.to_prepare?.length && <Section title="To prepare, next seven days"><ul className="rows">{day.to_prepare.map((x) => (
+                  <li key={x.kind + x.id} className="flex flex-wrap items-start justify-between gap-3 py-2.5"><div className="min-w-0"><p className="font-medium">{x.kind === "meeting" ? <Link to={`/meetings/${x.id}`}>{x.title}</Link> : x.title}</p><p className="flex flex-wrap gap-x-4"><span className="text-muted">{date(x.starts_at)}, {time(x.starts_at)}</span><span className="text-warn">{x.basis}</span><MatterRef matter={x} /></p></div>
+                    {canWrite && (x.kind === "meeting" ? <Act run={() => post("/meetings/{id}/prepare", { id: x.id })} done="Pack prepared" aria-label={`Prepare pack: ${x.title}`}>Prepare pack</Act> : <PrepareEvent id={x.id} title={x.title} />)}</li>))}</ul></Section>}
                 <Section title="Priorities">
                   {day.priorities.length === 0 ? <p className="text-muted">No tasks or deadlines need attention this week.</p> : (
                     <ul className="rows">
@@ -71,6 +67,25 @@ export function MyDay() {
   );
 }
 
+const PrepareEvent = ({ id, title }: { id: string; title: string }) => (
+  <FormBtn text="Prepare" aria-label={`Prepare: ${title}`} title="Prepare for this event" action="Create meeting" done="Meeting created" initial={{ meeting_type: "general" }} save={(v) => post("/calendar-events/{id}/meeting", { id }, v as never)}
+    fields={[{ name: "client_id", label: "Client", type: "client", required: true }, { name: "matter_id", label: "Matter", type: "matter" }, { name: "meeting_type", label: "Type of meeting", options: MEETING_TYPES, required: true }]} />
+);
+
+function Agenda({ items, on, none }: { items: Item[]; on: string; none: string }) {
+  const { canWrite } = useSession();
+  if (!items.length) return <p className="text-muted">{none}</p>;
+  return (
+    <ol className="rows">{items.map((a) => (
+      <li key={a.kind + a.id} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-start gap-3 py-3">
+        <span className="font-mono text-[13px]">{a.all_day ? "All day" : a.ends_at ? `${time(a.starts_at)}–${time(a.ends_at)}` : time(a.starts_at)}</span>
+        <div className="min-w-0 break-words"><p className="font-medium"><Link to={a.kind === "meeting" ? `/meetings/${a.id}` : `/calendar?view=day&day=${on}`}>{a.title || "(no title)"}</Link></p><MatterRef matter={a} /></div>
+        <span className="flex items-center gap-2">{a.join_url && <a className="btn" href={a.join_url} target="_blank" rel="noreferrer">Join</a>}{a.kind !== "meeting" && canWrite && <PrepareEvent id={a.id} title={a.title} />}</span>
+      </li>))}
+    </ol>
+  );
+}
+
 function Side({ day, Tick }: { day: Day; Tick: (p: { i: Item }) => React.ReactNode }) {
   const List = ({ items, none, tick, children }: { items: Item[]; none: string; tick?: boolean; children: (i: Item) => React.ReactNode }) => (items.length ? <ul className="rows">{items.map((i) => <li key={i.kind + i.id} className="flex items-start gap-3 py-2.5">{tick && <Tick i={i} />}<div className="min-w-0">{children(i)}</div></li>)}</ul> : <p className="text-muted">{none}</p>);
   return (
@@ -86,10 +101,10 @@ function Week({ on, pick }: { on: string; pick: (d: string) => void }) {
   const q = useGet("/my-day/week", { on });
   return <Load q={q}>{(w) => (
     <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-7">
-      {(w as { days: { date: string; items: Item[] }[] }).days.map((d) => (
+      {(w as { days: { date: string; items: WeekItem[] }[] }).days.map((d) => (
         <section key={d.date} className="min-h-40 min-w-0 bg-surface p-3" aria-label={longDate(`${d.date}T12:00Z`)}>
           <button className={`mb-2 text-left hover:underline ${d.date === isoDay() ? "font-semibold text-accent" : ""}`} onClick={() => pick(d.date)}>{longDate(`${d.date}T12:00Z`)}</button>
-          <ul className="space-y-2">{d.items.map((i) => <li key={i.kind + i.id} className="break-words text-[13px]"><span className="font-mono text-muted">{i.starts_at && !i.all_day ? time(i.starts_at) : label(i.kind)}</span> {i.kind === "meeting" ? <Link to={`/meetings/${i.id}`}>{i.title}</Link> : i.matter_id ? <Link to={`/matters/${i.matter_id}`}>{i.title}</Link> : i.title}</li>)}</ul>
+          <ul className="space-y-2">{d.items.map((i) => <li key={i.kind + i.id} className="break-words text-[13px]"><span className="font-mono text-muted">{i.kind === "task" ? "Task" : i.all_day ? "All day" : i.continues ? "Continues" : i.kind === "deadline" ? `Deadline ${time(i.at)}` : time(i.at)}</span> {i.kind === "meeting" ? <Link to={`/meetings/${i.id}`}>{i.title}</Link> : i.matter_id ? <Link to={`/matters/${i.matter_id}`}>{i.title}</Link> : i.title}</li>)}</ul>
         </section>
       ))}
     </div>

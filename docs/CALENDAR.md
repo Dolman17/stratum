@@ -11,7 +11,7 @@ How Stratum works with your calendars. The design and its reasons are in [ADR-00
 
 **Built, but switched off:** creating, changing and deleting events, and keeping two calendars in step. You switch it on in Settings, Calendar sync, and then it can change only calendars that you marked as test calendars. It has been tested only with simulated calendars, not yet with Google or Microsoft.
 
-**Not built yet:** synchronisation of real calendars, and more help with preparing for meetings.
+**Not built yet:** synchronisation of real calendars.
 
 ## Connect a personal Microsoft account
 1. In **Settings, Connections**, beside Microsoft calendar (personal), choose **Set up** and follow the steps. The application must accept personal Microsoft accounts.
@@ -51,6 +51,19 @@ Choose an event to see its details: the original calendar and account, each copy
 **Changes that need your attention** lists approved changes that failed or were not confirmed. **Check again** looks in the calendar first and makes the change only if it is not there.
 
 Other people who use Stratum see only the events of their own clients, without the names of your calendars or accounts.
+
+## Meetings and My Day
+**A meeting record belongs to the original event,** never to a copy, which may say only "Busy".
+
+**My Day** also lists tomorrow, things that are at the same time today or tomorrow, and what needs preparation in the next seven days. The morning digest holds the same.
+- Whole days, and events that show you as free, never count as a clash. When a meeting has no end, only its start counts.
+- "To prepare" lists planned meetings without preparation, and events filed under a client that have no meeting record. Tomorrow's meetings are still prepared by themselves at 18:00.
+
+**Preparing a meeting** gathers what is already on file. No AI is used. The pack holds open tasks and promises, and the ten latest earlier meetings, emails, documents and files.
+- For a meeting about a matter, these come only from that matter. For any other meeting, they come only from what the client has outside its matters. The policies in force are the client's.
+- Update the pack to see what changed since. When a record is permanently removed, packs that name it are removed too, and can be prepared again.
+
+**Suggest questions** uses the AI chosen in Settings and only the files of the matter. Its answers are drafts for you to review. The calendar itself never uses AI.
 
 ## How a change is made
 This describes one change that you make to one event. For copies between calendars, see the next part.
