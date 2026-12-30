@@ -476,8 +476,11 @@ def test_late_evidence_is_suggested_and_never_put_in_by_itself(case, owner):
     case.run()
     assert case.script(x)["id"] == first["id"]
     rows = owner.get(f"/meetings/{x['id']}/proposals")
+    last = case.db.scalar(select(m.Job.result).where(m.Job.kind == "hearing.write").order_by(m.Job.finished_at.desc()).limit(1))
+    assert last["suggested_changes"] == len(rows) > 0
     question = next(p for p in rows if p["block_id"] and "I signed the delivery note" in p["after"]["text"])
     issue = next(p for p in rows if p["block_id"] is None)
+    assert [question["citations"][c]["title"] for c in question["after"]["citations"]] == ["Late statement.txt"]
     assert issue["kind"] == "add" and "till was short" in str(issue["after"]) and case.hearing(x)["proposals"] == len(rows)
     owner.post(f"/proposals/{question['id']}", {"action": "accept", "base": 1, "text": "What do you say about the signature?"})
     owner.post(f"/proposals/{issue['id']}", {"action": "dismiss"})

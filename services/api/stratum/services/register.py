@@ -210,7 +210,7 @@ def coverage(db: Session, matter_id: uuid.UUID) -> dict[str, Any]:
     elif whole:
         text = f"All {wanted} documents were read and analysed by the local model"
     else:
-        text = f"{counts['analysed']} of {wanted} documents were analysed by the local model. {len(missing)} still need attention or time" + (", and a linked folder is not up to date" if stale else "")
+        text = f"{counts['analysed']} of {wanted} documents were analysed by the local model. {len(missing)} still {'needs' if len(missing) == 1 else 'need'} attention or time" + (", and a linked folder is not up to date" if stale else "")
     return {"counts": dict(counts), "documents": wanted, "analysed": counts["analysed"], "complete": whole, "summary": text, "missing": missing[:200], "stale_folders": stale, "waiting": waiting}
 
 

@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libreoffice-writer-nogui libreoffice-calc-nogui postgresql-client-16
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng libreoffice-writer-nogui libreoffice-calc-nogui postgresql-client-16
       - run: uv sync --frozen --all-packages --extra transcription
       - run: uv run --no-sync ruff check services tests
       - run: uv run --no-sync mypy services/api/stratum services/worker

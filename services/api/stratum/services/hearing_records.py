@@ -421,11 +421,11 @@ def _suggest(db: Session, meeting: m.Meeting, before: m.HearingRecordVersion, fr
     for p in db.scalars(select(P).where(P.meeting_id == meeting.id, P.target == "record", P.status == "proposed")):
         p.status = "outdated"
     mark = hashlib.sha256(f"{before.id}\0{script_id}\0{','.join(fresh['transcripts'])}".encode()).hexdigest()
-    done = db.execute(insert(P).values(
+    done = db.scalar(insert(P).values(
         id=uuid.uuid4(), created_at=m.now(), updated_at=m.now(), version=1, client_id=meeting.client_id, matter_id=meeting.matter_id, meeting_id=meeting.id, target="record", kind="revise", section_id=None, block_id=None,
         before={"version": before.number, "lines": len(old)}, after={"content": carried, "script_id": str(script_id) if script_id else None, "changes": changes, "lines": len(segs), "kept": kept}, reason="The transcript was corrected or added to", status="proposed", fingerprint=mark,
-    ).on_conflict_do_nothing())  # fmt: skip
-    return done.rowcount  # type: ignore[attr-defined, no-any-return]
+    ).on_conflict_do_nothing().returning(P.id))  # fmt: skip
+    return int(done is not None)
 
 
 def _said(segs: list[Seg], refs: list[str]) -> str:

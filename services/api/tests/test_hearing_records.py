@@ -177,6 +177,14 @@ def test_a_transcript_added_to_the_case_finds_its_hearing_by_what_is_in_it(desk)
     assert (up["state"], up["meeting_id"]) == ("imported", desk.x["id"]) and "date" in up["reason"] and record(desk)["number"] == 1
 
 
+def test_a_hearing_that_ran_before_its_calendar_time_still_gets_its_transcript(desk, db):
+    db.execute(update(m.Meeting).where(m.Meeting.id == uuid.UUID(desk.x["id"])).values(starts_at=m.now() + timedelta(hours=5)))
+    db.commit()
+    text = f"WEBVTT\n\nNOTE {dated(desk)}\n\n" + vtt(HEARING).decode().split("\n", 2)[2]
+    up = desk.api.call("POST", f"/matters/{desk.matter['id']}/transcripts", files={"file": ("early.vtt", text.encode())})
+    assert (up["state"], up["meeting_id"]) == ("imported", desk.x["id"])
+
+
 def test_a_name_alone_never_decides(desk):
     words = [("Speaker 1", f"Something about item {n}.") if n % 2 else ("Speaker 2", f"An answer about item {n}.") for n in range(10)]
     up = desk.api.call("POST", f"/matters/{desk.matter['id']}/transcripts", files={"file": ("Disciplinary hearing transcript.vtt", vtt(words))})

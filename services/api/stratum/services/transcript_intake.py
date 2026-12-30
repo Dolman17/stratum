@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -76,7 +76,8 @@ def candidates(db: Session, matter: m.Matter, text: str, segments: list[dict[str
     dates, words = dates_in(text), set(search.terms(" ".join(s["text"] for s in segments)))
     voices = {w for s in segments if s["speaker"] for w in s["speaker"].lower().split() if len(w) > 2}
     people = [p.name for p in db.scalars(select(m.Participant).where(m.Participant.matter_id == matter.id, m.Participant.archived_at.is_(None)))]
-    for x in db.scalars(select(M).where(M.matter_id == matter.id, M.archived_at.is_(None), M.status != "cancelled", M.starts_at < arrived + timedelta(hours=1)).order_by(M.starts_at.desc()).limit(50)):
+    ran = select(m.HearingPlan.meeting_id).where(m.HearingPlan.matter_id == matter.id, m.HearingPlan.started_at.is_not(None))  # A hearing can start before its calendar time.
+    for x in db.scalars(select(M).where(M.matter_id == matter.id, M.archived_at.is_(None), M.status != "cancelled", or_(M.starts_at < arrived + timedelta(hours=1), M.id.in_(ran))).order_by(M.starts_at.desc()).limit(50)):
         signs, strong = [], 0
         link = re.search(r"19(?::|%3a)meeting_[\w-]+", x.join_url or "", re.I)
         if str(x.id) in text.lower() or (link and link.group(0).lower() in text.lower()):

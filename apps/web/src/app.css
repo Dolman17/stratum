@@ -81,6 +81,23 @@
   .spine-entry[data-trust="disputed"] .spine-node { border-color: var(--bad); color: var(--bad); }
   .spine-body { padding: 3px 0 24px 12px; min-width: 0; }
 
+  /* References to evidence, the hearing script and what was heard. The kind of each part is always said in words too. */
+  .cite { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; min-height: 24px; border: 1px solid var(--control); border-radius: 4px; background: var(--raised); color: var(--accent); font: 500 12px/18px var(--font-mono); white-space: nowrap; vertical-align: middle; }
+  button.cite:hover, .cite[aria-pressed="true"] { background: var(--select); border-color: var(--accent); }
+  .cite-old { color: var(--warn); border-style: dashed; }
+  .evidence-box { position: absolute; outline: 2px solid #a13222; outline-offset: 4px; background: rgb(251 220 80 / 0.35); pointer-events: none; }
+  .script { font-size: var(--script-size, 16px); line-height: 1.6; }
+  .script h2, .script h3 { font-size: 1.05em; line-height: 1.4; }
+  .script-kind { font: 500 12px/18px var(--font-sans); color: var(--muted); }
+  .script-block { margin-bottom: 10px; padding: 8px 12px; border-left: 3px solid var(--line); border-radius: 0 6px 6px 0; }
+  .script-block[data-type="question"], .script-block[data-type="follow_up"] { border-left-color: var(--jade); }
+  .script-block[data-type="prompt"] { border-left-style: dashed; border-left-color: var(--warn); color: var(--muted); }
+  .script-block[aria-current] { background: var(--select); border-left-color: var(--accent); color: var(--ink); }
+  .heard, .exchange { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  .said > li { padding: 4px 0; }
+  .diff-old, .diff-new { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  .diff-new { border-color: var(--jade); }
+
   .prose { font: 400 16px/1.65 var(--font-serif); }
   .prose h1 { font-size: 24px; line-height: 32px; margin: 0 0 12px; } .prose h2 { font-size: 19px; margin: 20px 0 6px; } .prose h3 { font-size: 16px; margin: 16px 0 4px; }
   .prose p { margin: 0 0 12px; } .prose ul { list-style: disc; } .prose ol { list-style: decimal; } .prose :is(ul, ol) { padding-left: 24px; margin-bottom: 12px; }

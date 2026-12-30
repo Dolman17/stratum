@@ -12,11 +12,12 @@ import { Connections } from "./connections";
 import { LocalBackups } from "./desktop-backups";
 import { Hotkeys, Leftovers } from "./desktop-settings";
 import { AiSettings } from "./settings-ai";
+import { HearingSettings } from "./settings-hearings";
 import { HealthPanel, type Health, type Range } from "./system-health";
 import { Archived, Audit, Governance, Retention } from "./settings-records";
 
 const PARTS: readonly (readonly [string, string, () => ReactNode, boolean])[] = [
-  ["account", "Your account", () => <Account />, false], ["desktop", "Windows app", () => <Desktop />, false], ["integrations", "Connections", () => <Connections />, true], ["calendar-sync", "Calendar sync", () => <CalendarSync />, true], ["ai", "AI and budget", () => <AiSettings />, true],
+  ["account", "Your account", () => <Account />, false], ["desktop", "Windows app", () => <Desktop />, false], ["integrations", "Connections", () => <Connections />, true], ["calendar-sync", "Calendar sync", () => <CalendarSync />, true], ["hearings", "Meetings and hearings", () => <HearingSettings />, true], ["ai", "AI and budget", () => <AiSettings />, true],
   ["archived", "Archived records", () => <Archived />, false], ["system", "System health", () => <System />, true], ["jobs", "Background work", () => <Jobs />, true], ["schedules", "Schedules", () => <Schedules />, true], ["workflows", "Stages", () => <Workflows />, true],
   ["people", "People and access", () => <People />, true], ["governance", "Governance sign-off", () => <Governance />, true], ["retention", "Retention and holds", () => <Retention />, true], ["audit", "Audit log", () => <Audit />, true], ["backups", "Backups", () => <Backups />, true],
 ];

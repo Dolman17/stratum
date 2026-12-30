@@ -38,7 +38,6 @@ Purpose = Literal["evidence", "policy", "template"]
 ItemOut = read_schema(m.FolderItem)
 RunOut = read_schema(m.PreparationRun)
 IntakeOut = read_schema(m.TranscriptIntake)
-ProposalOut = read_schema(m.ChangeProposal)
 ReviewOut = read_schema(m.ChairReview)
 SuggestionOut = read_schema(m.CaseSuggestion, extra={"reference": (str | None, None), "source": (str | None, None)})
 Name = Annotated[str, Field(max_length=300)]
@@ -526,6 +525,9 @@ class OpenCitation(CitationOut):
     retrieved_at: datetime
 
 
+ProposalOut = read_schema(m.ChangeProposal, extra={"citations": (dict[str, CitationOut], Field(default_factory=dict))})
+
+
 @router.get("/citations/{id}", response_model=OpenCitation, tags=["register"])
 def open_citation(id: uuid.UUID, ctx: Context):
     out = citations.open_one(ctx, id)
@@ -844,9 +846,13 @@ def restore_script(id: uuid.UUID, body: RestoreIn, ctx: Context):
 
 @router.get("/meetings/{id}/proposals", response_model=list[ProposalOut], tags=["hearings"])  # type: ignore[valid-type]
 def proposals(id: uuid.UUID, ctx: Context, target: Literal["script", "record"] = "script", status: Literal["proposed", "all"] = "proposed"):
-    ctx.get(m.Meeting, id)
+    meeting = ctx.get(m.Meeting, id)
     P = m.ChangeProposal
-    return ctx.all(P, P.meeting_id == id, P.target == target, *([P.status == "proposed"] if status == "proposed" else []), order=P.created_at)
+    out = []
+    for p in ctx.all(P, P.meeting_id == id, P.target == target, *([P.status == "proposed"] if status == "proposed" else []), order=P.created_at):
+        ids = scripts.cited({"sections": [{"blocks": x.get("blocks") or [x]} for x in (p.before, p.after)]}) if target == "script" else set()
+        out.append({**{a.key: getattr(p, a.key) for a in P.__mapper__.column_attrs}, "citations": citations.listing(ctx.db, meeting.matter_id, ids) if meeting.matter_id else {}})
+    return out
 
 
 class ProposalDecision(Strict):
@@ -1080,13 +1086,13 @@ def edit_record(id: uuid.UUID, body: RecordEdit, ctx: Context):
     return _record_out(ctx, head)
 
 
-class ApproveIn(Strict):
+class RecordApproval(Strict):
     base: int
     include: list[str] = Field(default_factory=list, max_length=5000)  # Questions and exchanges that drafting an outcome may use.
 
 
 @router.post("/meetings/{id}/record/approve", response_model=RecordOut, tags=["records"])
-def approve_record(id: uuid.UUID, body: ApproveIn, ctx: Context):
+def approve_record(id: uuid.UUID, body: RecordApproval, ctx: Context):
     ctx.require_write()
     head = _record(ctx, id)
     hearing_records.approve(ctx, head, body.base, body.include)
@@ -1125,13 +1131,13 @@ class ReviewItem(Strict):
     yours: bool = False
 
 
-class ReviewIn(Strict):
+class ChairReviewIn(Strict):
     items: list[ReviewItem] = Field(max_length=1000)
     notes: str | None = Field(None, max_length=50_000)
 
 
 @router.put("/meetings/{id}/chair-review", response_model=ReviewOut, tags=["records"])
-def save_review(id: uuid.UUID, body: ReviewIn, ctx: Context, if_match: IfMatch = None):
+def save_review(id: uuid.UUID, body: ChairReviewIn, ctx: Context, if_match: IfMatch = None):
     meeting = ctx.get(m.Meeting, id, lock=True)
     ctx.require_write()
     row = next(iter(ctx.all(m.ChairReview, m.ChairReview.meeting_id == id, limit=1)), None)

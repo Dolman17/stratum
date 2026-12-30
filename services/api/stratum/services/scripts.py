@@ -200,7 +200,7 @@ def _says(c: m.Citation) -> str:
     at = citations.where(c.locator)
     words = c.quote.strip()
     head = f"{c.reference}{f', {at},' if at else ''}"
-    return f"Please look at {head} which says: “{' '.join(words.split())}”" if len(words) <= 320 else f"Please look at the passage in {head} that I will give you a moment to read."
+    return f"Please look at {head} which says: “{' '.join(words.split()).rstrip('.')}”." if len(words) <= 320 else f"Please look at the passage in {head} that I will give you a moment to read."
 
 
 class Builder:
@@ -241,11 +241,11 @@ class Builder:
         blocks: list[dict[str, Any]] = []
         sid = x["id"]
         if x["allegation_id"]:
-            blocks.append(block(f"{sid}.intro", "say", f"I would now like to talk about this: {x['text']}", "case_record"))
+            blocks.append(block(f"{sid}.intro", "say", f"I would now like to talk about this: {x['text'].rstrip('. ')}.", "case_record"))
             blocks.append(block(f"{sid}.open", "question", {"grievance": "Please tell me about this in your own words.", "appeal": "Please tell me what you say about this."}.get(self.kind, "What is your response to this?")))
         else:
             c = x["citation"]
-            blocks.append(block(f"{sid}.intro", "prompt", f"The documents raise a further matter that is not recorded as an allegation: {x['text']} Decide whether it may be raised at this meeting before you use this section.", "verified", [str(c.id)]))
+            blocks.append(block(f"{sid}.intro", "prompt", f"The documents raise a further matter that is not recorded as an allegation: {x['text'].rstrip('. ')}. Decide whether it may be raised at this meeting before you use this section.", "verified", [str(c.id)]))
             blocks.append(block(f"{sid}.open", "question", OPEN))
         seen: set[uuid.UUID] = set()
         blocks += self.recorded(x, seen)
@@ -422,10 +422,10 @@ def suggest(db: Session, meeting: m.Meeting, current: m.ScriptVersion, fresh: di
         nonlocal made
         P = m.ChangeProposal
         mark = hashlib.sha256(f"{kind}\0{section_id}\0{block_id}\0{after.get('text', '')}\0{after.get('citations', '')}".encode()).hexdigest()
-        made += db.execute(insert(P).values(
+        made += db.scalar(insert(P).values(
             id=uuid.uuid4(), created_at=m.now(), updated_at=m.now(), version=1, client_id=meeting.client_id, matter_id=meeting.matter_id, meeting_id=meeting.id, target="script", kind=kind, section_id=section_id, block_id=block_id,
             before=before, after=after, reason=reason[:500], status="proposed", fingerprint=mark,
-        ).on_conflict_do_nothing()).rowcount  # type: ignore[attr-defined]  # fmt: skip
+        ).on_conflict_do_nothing().returning(P.id)) is not None  # fmt: skip
 
     used = {c.id: c for c in db.scalars(select(m.Citation).where(m.Citation.id.in_(cited(current.content))))}
     state = citations.states(db, meeting.matter_id, list(used.values()))
