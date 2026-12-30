@@ -79,6 +79,8 @@ def occurrence(s: Schedule, now: datetime) -> tuple[str, date] | None:
 
 def tick(db: Session, now: datetime | None = None) -> list[str]:
     """Queue every due schedule exactly once."""
+    from ..integrations import calendar_sync
+
     now = now or m.now()
     started = []
     for s in configured(db):
@@ -95,6 +97,7 @@ def tick(db: Session, now: datetime | None = None) -> list[str]:
         assert run is not None
         run.job_id = job.id
         started.append(s.name)
+    calendar_sync.start_due(db, now)
     db.execute(text("DELETE FROM schedule_runs WHERE occurrence LIKE 'slot:%' AND created_at < now() - interval '2 days'"))
     put_setting(db, "scheduler", {"seen_at": now.isoformat()})
     db.commit()

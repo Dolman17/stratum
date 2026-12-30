@@ -327,6 +327,20 @@ def _open_part(tar: tarfile.TarFile, name: str, target: Path) -> None:
             out.write(piece)
 
 
+def stop_calendar_writing(url: str) -> None:
+    """After a restore. What Stratum remembers of its copies is as old as the backup, so nothing may be written until the owner says so."""
+    engine = create_engine(url)
+    try:
+        with engine.begin() as c:
+            c.execute(text("DELETE FROM settings WHERE key = 'calendar_writing'"))
+            if c.scalar(text("SELECT to_regclass('calendar_syncs')")):
+                reason = "Stratum was restored from a backup. Do a trial run, and approve the rules again"
+                c.execute(text("UPDATE calendar_syncs SET state = 'held', held_reason = :r, locked_until = NULL WHERE state = 'active'"), {"r": reason})
+                c.execute(text("UPDATE calendars SET reading_until = NULL, full_read_at = NULL"))
+    finally:
+        engine.dispose()
+
+
 def verify_backup(path: Path, database: str, blob_target: Path | None = None) -> dict[str, Any]:
     """Restore into an empty database and check every blob against its recorded hash. Never touches the live database."""
     args, env, live = _pg_env()
@@ -451,6 +465,9 @@ def maintenance(db: Session, row: m.Job) -> dict[str, Any]:
     # Calendar changes that nobody approved. Those that were attempted are kept.
     db.execute(delete(m.Outbox).where(m.Outbox.topic == "calendar.write", m.Outbox.state == "pending", m.Outbox.attempts == 0, m.Outbox.created_at < at - timedelta(days=2),
                ~select(m.Job.id).where(m.Job.kind == "calendar.write", m.Job.payload["outbox_id"].astext == cast(m.Outbox.id, String)).exists()))  # fmt: skip
+    # Calendars are read every few minutes. What was done is in the copies, the runs with a result, and the audit log.
+    db.execute(delete(m.Outbox).where(m.Outbox.topic == "calendar.write", m.Outbox.state.in_(("delivered", "failed")), m.Outbox.payload["link_id"].astext.is_not(None), m.Outbox.created_at < at - timedelta(days=7)))
+    db.execute(delete(m.Job).where(m.Job.kind.in_(("calendar.sync", "calendar.write", "sync.calendar")), m.Job.status == "succeeded", m.Job.finished_at < at - timedelta(days=2)))
     db.execute(delete(m.Job).where(m.Job.status == "succeeded", m.Job.finished_at < at - timedelta(days=30)))
     stale = m.now().timestamp() - 24 * 3600
     for path in storage.temp_dir().iterdir():

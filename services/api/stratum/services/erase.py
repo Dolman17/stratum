@@ -386,7 +386,13 @@ def event_erased(db: Session, account_id: uuid.UUID, item: dict[str, Any]) -> bo
 
 
 def _remember_events(db: Session, ids: set[uuid.UUID]) -> None:
-    E = m.CalendarEvent
+    E, L = m.CalendarEvent, m.CalendarLink
+    ends = ((E.calendar_id == L.source_calendar_id) & (E.external_id == L.source_external_id)) | ((E.calendar_id == L.target_calendar_id) & (E.external_id == L.target_external_id))
+    syncs = [str(x) for x in db.scalars(select(L.sync_id).join(E, ends).where(E.id.in_(ids), L.sync_id.is_not(None)).distinct())]
+    for listed in db.scalars(select(m.Approval).where(m.Approval.action == "calendar.remove_copies", m.Approval.target_id.in_(syncs))):  # They name the copies.
+        listed.summary = {"removed": ERASED}
+        if listed.status in ("pending", "approved"):
+            listed.status = "expired"
     for calendar_id, account_id, external_id, uid, original in db.execute(select(E.calendar_id, E.account_id, E.external_id, E.ical_uid, E.original_start).where(E.id.in_(ids), E.account_id.is_not(None))).all():
         for key in event_keys(account_id, external_id, uid, original):
             db.execute(insert(m.CalendarErasure).values(key=key).on_conflict_do_nothing(index_elements=["key"]))

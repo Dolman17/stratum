@@ -25,7 +25,7 @@ from ..crud import IfMatch, Page, Resource, byte_range, check_version, paginate,
 from ..crypto import decrypt_bytes, encrypt_json
 from ..db import new_session
 from ..errors import ApiError, conflict, invalid, not_found, temporary
-from ..integrations import base, calendar_write, crm, dropbox, google, microsoft, sync
+from ..integrations import base, calendar_sync, calendar_write, crm, dropbox, google, microsoft, sync
 from ..jobs import enqueue, replay
 from ..services import documents, erase, ops, schedule, sending, subject
 from .intake import ApprovalOut, JobRef
@@ -206,7 +206,8 @@ def calendars(ctx: Owner):
 
 class CalendarIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    is_read: bool
+    is_read: bool | None = None
+    is_test: bool | None = Field(None, description="Holds only made-up events, so Stratum may write to it before governance sign-off")
 
 
 @router.patch("/calendars/{id}", response_model=CalendarOut, tags=["integrations"])
@@ -214,6 +215,16 @@ def choose_calendar(id: uuid.UUID, body: CalendarIn, ctx: Owner, if_match: IfMat
     """Read this calendar's events or stop. Stopping hides the events already read and deletes nothing."""
     row = ctx.get(m.Calendar, id, lock=True)
     check_version(row, if_match)
+    if body.is_read is None and body.is_test is None:
+        raise invalid("Choose what to change", is_read="Required")
+    if body.is_test and (row.is_primary or row.access != "owner"):
+        raise conflict("cannot_be_test", "Only an extra calendar of your own can be a test calendar. Never your main one")
+    if body.is_test is not None and body.is_test != row.is_test:
+        row.is_test = body.is_test
+        ctx.audit("calendar.test_on" if body.is_test else "calendar.test_off", row)
+    if body.is_read is None:
+        ctx.db.commit()
+        return row
     if body.is_read and row.access == "free_busy":
         raise conflict("calendar_not_readable", "Only free and busy times are shared with you, so its events cannot be read")
     if body.is_read and not row.is_read:
@@ -247,6 +258,138 @@ def check_change(id: uuid.UUID, ctx: Owner):
     job = calendar_write.check_again(ctx, id)
     ctx.db.commit()
     return job
+
+
+class WritingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["off", "test"] = Field(description="Off: Stratum changes no calendar. Test: only calendars that are marked as test calendars")
+
+
+@router.get("/calendar-writing", response_model=WritingIn, tags=["calendar"])
+def writing(ctx: Owner):
+    return {"mode": calendar_write.mode(ctx.db)}
+
+
+@router.put("/calendar-writing", response_model=WritingIn, tags=["calendar"])
+def set_writing(body: WritingIn, ctx: Owner):
+    """Allow changes to test calendars, or stop all changes to calendars at once."""
+    ops.put_setting(ctx.db, "calendar_writing", {"mode": body.mode})
+    ctx.audit("calendar.writing", None, details={"mode": body.mode})
+    ctx.db.commit()
+    return body
+
+
+def _sync(ctx: Ctx, id: uuid.UUID) -> m.CalendarSync:
+    row = ctx.get(m.CalendarSync, id, lock=True)
+    if row.archived_at:
+        raise not_found()
+    return row
+
+
+def _shown(ctx: Ctx, row: m.CalendarSync) -> calendar_sync.SyncOut:
+    ctx.db.commit()
+    return calendar_sync.shown(ctx.db, row)
+
+
+@router.get("/calendar-syncs", response_model=list[calendar_sync.SyncOut], tags=["calendar"])
+def calendar_syncs(ctx: Owner):
+    return calendar_sync.listed(ctx.db)
+
+
+@router.post("/calendar-syncs", response_model=calendar_sync.SyncOut, status_code=201, tags=["calendar"])
+def add_calendar_sync(body: calendar_sync.SyncIn, ctx: Owner):
+    """Prepare to keep two calendars in step. Nothing is copied until its rules are approved."""
+    return _shown(ctx, calendar_sync.create(ctx, body))
+
+
+@router.patch("/calendar-syncs/{id}", response_model=calendar_sync.SyncOut, tags=["calendar"])
+def change_calendar_sync(id: uuid.UUID, body: calendar_sync.RulesIn, ctx: Owner, if_match: IfMatch = None):
+    """Prepare other rules. Those in force stay until the new ones are approved."""
+    row = _sync(ctx, id)
+    check_version(row, if_match)
+    calendar_sync.change(ctx, row, body.rules)
+    return _shown(ctx, row)
+
+
+@router.post("/calendar-syncs/{id}/trial", response_model=JobRef, status_code=202, tags=["calendar"])
+def trial_calendar_sync(id: uuid.UUID, ctx: Owner):
+    """Read both calendars and list what the prepared rules would do. Writes nothing to any calendar."""
+    row = _sync(ctx, id)
+    calendar_sync.check_calendars(ctx.db, row, calendar_sync.Rules.model_validate(row.rules), writing=False)
+    job = calendar_sync.start(ctx.db, row, trial=True)
+    ctx.db.commit()
+    return job
+
+
+@router.post("/calendar-syncs/{id}/approval", response_model=ApprovalOut, status_code=201, tags=["calendar"])
+def approve_calendar_sync(id: uuid.UUID, ctx: Owner):
+    """Ask for approval of the exact rules. Carrying out the approval starts the synchronisation."""
+    row = calendar_sync.ask(ctx, _sync(ctx, id))
+    ctx.db.commit()
+    return row
+
+
+@router.post("/calendar-syncs/{id}/pause", response_model=calendar_sync.SyncOut, tags=["calendar"])
+def pause_calendar_sync(id: uuid.UUID, ctx: Owner):
+    """Stop at once. Copies stay. Writes that have not begun are dropped."""
+    row = _sync(ctx, id)
+    calendar_sync.pause(ctx, row)
+    return _shown(ctx, row)
+
+
+@router.post("/calendar-syncs/{id}/run", response_model=JobRef, status_code=202, tags=["calendar"])
+def run_calendar_sync(id: uuid.UUID, ctx: Owner):
+    row = _sync(ctx, id)
+    if row.state != "active":
+        raise conflict("not_running", "This synchronisation is not running")
+    job = calendar_sync.start(ctx.db, row)
+    ctx.db.commit()
+    return job
+
+
+@router.get("/calendar-syncs/{id}/runs", response_model=list[calendar_sync.CalendarRunOut], tags=["calendar"])
+def calendar_sync_runs(id: uuid.UUID, ctx: Owner):
+    """Trial runs, and runs that changed something or failed. The newest is first."""
+    return calendar_sync.runs(ctx.db, ctx.get(m.CalendarSync, id))
+
+
+@router.post("/calendar-syncs/{id}/remove-copies", response_model=ApprovalOut, status_code=201, tags=["calendar"])
+def remove_calendar_copies(id: uuid.UUID, ctx: Owner):
+    """Ask for approval to delete an exact list of copies: those that wait for a decision, or else all that are still to come."""
+    row = calendar_sync.ask_removal(ctx, _sync(ctx, id))
+    ctx.db.commit()
+    return row
+
+
+@router.post("/calendar-syncs/{id}/keep-copies", response_model=calendar_sync.SyncOut, tags=["calendar"])
+def keep_calendar_copies(id: uuid.UUID, ctx: Owner):
+    """Leave the copies that would have been deleted at once."""
+    row = _sync(ctx, id)
+    calendar_sync.keep_copies(ctx, row)
+    return _shown(ctx, row)
+
+
+@router.post("/calendar-syncs/{id}/archive", status_code=204, tags=["calendar"])
+def archive_calendar_sync(id: uuid.UUID, ctx: Owner) -> None:
+    """Take a stopped synchronisation away. Its copies stay in the calendars."""
+    calendar_sync.archive(ctx, _sync(ctx, id))
+    ctx.db.commit()
+
+
+@router.get("/calendar-conflicts", response_model=list[calendar_sync.ConflictOut], tags=["calendar"])
+def calendar_conflicts(ctx: Owner):
+    return calendar_sync.conflicts(ctx.db)
+
+
+class SettleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    choice: Literal["restore", "keep", "check"]
+
+
+@router.post("/calendar-conflicts/{id}/settle", status_code=204, tags=["calendar"])
+def settle_calendar_conflict(id: uuid.UUID, body: SettleIn, ctx: Owner) -> None:
+    calendar_sync.settle(ctx, id, body.choice)
+    ctx.db.commit()
 
 
 @router.get("/integrations/crm", tags=["integrations"])
@@ -309,6 +452,10 @@ def execute(id: uuid.UUID, ctx: Owner):
         result["purge_run_id"] = str(ops.purge(ctx, row.id).id)
     elif row.action == calendar_write.ACTION:
         result["job_id"] = str(calendar_write.execute(ctx, row).id)
+    elif row.action == calendar_sync.ACTION:
+        result["job_id"] = str(calendar_sync.activate(ctx, row).id)
+    elif row.action == calendar_sync.REMOVE:
+        result["copies"] = str(calendar_sync.remove_copies(ctx, row))
     elif row.action == erase.ACTION:
         result["purge_run_id"] = str(erase.execute(ctx, row).id)
     else:

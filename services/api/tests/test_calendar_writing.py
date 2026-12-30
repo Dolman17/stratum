@@ -5,9 +5,10 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from fake_calendars import ME, NOON, Calendars, iso
+from fake_calendars import ME, NOON, Calendars, approve_rules, iso
 from stratum import models as m
 from stratum.integrations import calendar_write as cw
+from stratum.integrations.calendar_sync import Direction, Rules
 from stratum.jobs import enqueue
 from stratum.services import ops
 from stratum.services.ops import put_setting
@@ -353,11 +354,15 @@ def test_google_refuses_a_change_that_arrives_too_late(owner, db, cal, ready, wo
 
 # --- Copies -----------------------------------------------------------------------------------------------------
 @pytest.fixture
-def link(db, cal, ready, read):
+def link(owner, db, cal, ready, read):
     cal.put(ME, "source", title="Secret client meeting")
     read(ready["google"])
-    row = m.CalendarLink(source_calendar_id=ready["google"].id, source_external_id="source", target_calendar_id=ready["microsoft"].id, label=cw.new_label(db))
+    sync = m.CalendarSync(first_calendar_id=ready["google"].id, second_calendar_id=ready["microsoft"].id, rules=Rules(to_second=Direction()).model_dump(), next_run_at=m.now() + timedelta(days=1))
+    db.add(sync)
+    db.flush()
+    row = m.CalendarLink(source_calendar_id=ready["google"].id, source_external_id="source", target_calendar_id=ready["microsoft"].id, label=cw.new_label(db), sync_id=sync.id)
     db.add(row)
+    row.by = approve_rules(db, sync, owner.user.id)
     db.commit()
     return row
 
@@ -367,7 +372,7 @@ BUSY = {"title": "Busy", "location": None, "description": None, "availability": 
 
 def test_a_copy_is_linked_labelled_quiet_and_shown_nowhere_twice(owner, db, cal, ready, link, work, read):
     cal.lose = 1
-    cw.write_copy(db, link, "create", BUSY)
+    cw.write_copy(db, link, "create", BUSY, link.by)
     db.commit()
     work("ingestion")
     work("ingestion", due=True)
@@ -378,12 +383,12 @@ def test_a_copy_is_linked_labelled_quiet_and_shown_nowhere_twice(owner, db, cal,
     read(ready["microsoft"])
     q = {"start": iso(NOON), "end": iso(NOON + timedelta(days=5))}
     assert [e["title"] for e in owner.call("GET", "/calendar-events", params=q)] == ["Secret client meeting"]
-    cw.write_copy(db, link, "change", {"title": "Busy 2"})
+    cw.write_copy(db, link, "change", {"title": "Busy 2"}, link.by)
     db.commit()
     work("ingestion")
     assert live(cal, "ms")[0]["title"] == "Busy 2"
     db.refresh(link)
-    cw.write_copy(db, link, "delete", {})
+    cw.write_copy(db, link, "delete", {}, link.by)
     db.commit()
     work("ingestion")
     db.refresh(link)
@@ -391,14 +396,14 @@ def test_a_copy_is_linked_labelled_quiet_and_shown_nowhere_twice(owner, db, cal,
 
 
 def test_a_copy_that_was_changed_by_hand_is_held(db, cal, ready, link, work):
-    cw.write_copy(db, link, "create", BUSY)
+    cw.write_copy(db, link, "create", BUSY, link.by)
     db.commit()
     work("ingestion")
     e = live(cal, "ms")[0]
     e["title"] = "Edited"
     cal.touch("ms", e)
     db.refresh(link)
-    cw.write_copy(db, link, "change", {"title": "Busy 2"})
+    cw.write_copy(db, link, "change", {"title": "Busy 2"}, link.by)
     db.commit()
     work("ingestion")
     db.refresh(link)
@@ -417,7 +422,7 @@ def test_one_event_has_one_copy_in_a_calendar(db, link):
 
 # --- Permanent removal ------------------------------------------------------------------------------------------
 def test_erasing_an_event_removes_its_copy_and_the_previews(owner, world, db, cal, ready, link, work):
-    cw.write_copy(db, link, "create", BUSY)
+    cw.write_copy(db, link, "create", BUSY, link.by)
     db.commit()
     work("ingestion")
     go(owner, make(owner, ready["google"], title="Turnstone review"))

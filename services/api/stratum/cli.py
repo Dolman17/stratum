@@ -124,6 +124,7 @@ def restore(a: argparse.Namespace) -> None:
     print(json.dumps(result, indent=1))
     if not result["passed"]:
         sys.exit("The restored data did not pass verification. Do not use it")
+    ops.stop_calendar_writing(s.sqlalchemy_url)
 
 
 def verify(_: argparse.Namespace) -> None:

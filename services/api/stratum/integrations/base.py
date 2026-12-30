@@ -232,8 +232,11 @@ class Api:
 
     def __init__(self, db: Session, oauth: OAuth, account: m.IntegrationAccount):
         self.db, self.oauth, self.account = db, oauth, account
+        self.read_only = False
 
     def request(self, method: str, url: str, *, mutating: bool = False, headers: dict[str, str] | None = None, timeout: float = 60, **kw: Any) -> httpx.Response:
+        if self.read_only and (mutating or method != "GET"):
+            raise RuntimeError("This connection may only read")
         token = access_token(self.db, self.oauth, self.account)
         outside()
         try:

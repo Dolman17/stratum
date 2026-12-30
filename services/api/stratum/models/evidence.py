@@ -13,6 +13,7 @@ from sqlalchemy import (
     Computed,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     String,
     Text,
@@ -69,6 +70,7 @@ class Calendar(Editable):
     is_read: Mapped[bool] = mapped_column(default=False)  # Chosen by the owner. The main Google calendar always was.
     is_test: Mapped[bool] = mapped_column(default=False)  # Holds only made-up events, so Stratum may write to it before sign-off.
     full_read_at: Mapped[datetime | None]
+    reading_until: Mapped[datetime | None]  # Set while one job reads it, so that an older reading never overwrites a newer one.
     missing_since: Mapped[datetime | None]
 
 
@@ -99,6 +101,9 @@ class SyncRun(Row):
     finished_at: Mapped[datetime | None]
     stats: Mapped[dict[str, Any]] = mapped_column(default=dict)
     error: Mapped[str | None] = mapped_column(String(500))
+    sync_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("calendar_syncs.id"), index=True)
+    is_trial: Mapped[bool] = mapped_column(default=False)
+    proposals: Mapped[list[Any]] = mapped_column(default=list)  # IDs and actions. Never the content of an event.
 
 
 class Source(Editable):
@@ -304,7 +309,56 @@ class CalendarLink(Editable):
     source_version: Mapped[str | None] = mapped_column(String(500))
     target_version: Mapped[str | None] = mapped_column(String(500))
     fingerprint: Mapped[str | None] = mapped_column(String(64))  # Of what was last written to the copy.
-    state: Mapped[str] = choice("calendar_link_state", "pending", "active", "removed", "held", default="pending")
+    state: Mapped[str] = choice("calendar_link_state", "pending", "active", "removed", "held", "deleted", "kept", default="pending")  # Deleted and kept: by hand, and left so.
+    sync_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("calendar_syncs.id"), index=True)
+    wanted: Mapped[str | None] = mapped_column(String(64))  # Of what the rules asked for, which a provider may store a little differently.
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class CalendarSync(Editable):
+    """Two calendars that are kept in step. What is in force is the approved policy, never the rules written here."""
+
+    __tablename__ = "calendar_syncs"
+    first_calendar_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calendars.id"))
+    second_calendar_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calendars.id"))
+    rules: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    state: Mapped[str] = choice("calendar_sync_state", "draft", "active", "paused", "held", default="draft")
+    held_reason: Mapped[str | None] = mapped_column(String(500))
+    policy_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("calendar_sync_policies.id", use_alter=True))
+    awaiting: Mapped[list[str]] = mapped_column(default=list)  # Copies whose deletion waits for a decision.
+    lock_number: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None]
+    next_run_at: Mapped[datetime | None]
+    last_success_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    failing_since: Mapped[datetime | None]
+
+
+class CalendarSyncPolicy(Row):
+    """Rules that the owner approved. Never changed: other rules are another policy."""
+
+    __tablename__ = "calendar_sync_policies"
+    __table_args__ = (UniqueConstraint("sync_id", "number"),)
+    sync_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calendar_syncs.id"))
+    number: Mapped[int] = mapped_column(Integer)
+    rules: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approvals.id"), unique=True)
+    expires_at: Mapped[datetime]
+
+
+class CalendarConflict(Row):
+    """Something about a copy that only a person can decide, and what was decided."""
+
+    __tablename__ = "calendar_conflicts"
+    sync_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calendar_syncs.id"), index=True)
+    link_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("calendar_links.id"), index=True)
+    calendar_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("calendars.id"))
+    external_id: Mapped[str | None] = mapped_column(String(500))
+    kind: Mapped[str] = choice("calendar_conflict_kind", "copy_changed", "both_changed", "copy_deleted", "unknown_copy", "uncertain", "failed")
+    open_key: Mapped[str | None] = mapped_column(String(64), unique=True)  # Only while it is open, so that each thing is asked once.
+    choice: Mapped[str | None] = mapped_column(String(40))
+    settled_at: Mapped[datetime | None]
 
 
 class CalendarErasure(Row):
