@@ -332,8 +332,8 @@ def test_folders_are_checked_every_five_minutes_unless_the_case_is_closed(desk, 
 
 
 def test_a_policy_library_serves_only_the_chosen_cases_of_the_same_client(desk, db, owner):
-    desk.box.put("/HR/Library/Conduct 2024.txt", b"Conduct policy. Effective from 1 January 2024. 2.1 Notes must be signed.")
-    desk.box.put("/HR/Library/Conduct 2026.txt", b"Conduct policy. Effective from 1 February 2026. 2.1 Notes must be signed twice.")
+    desk.box.put("/HR/Library/Conduct 2024.txt", b"Conduct policy. Effective from 1 January 2024.\n2.1 Notes must be signed.")
+    desk.box.put("/HR/Library/Conduct 2026.txt", b"Conduct policy. Effective from 1 February 2026.\n2.1 Notes must be signed twice.")
     other = owner.post("/matters", {"client_id": desk.world.a["id"], "type": "er_case", "subtype": "grievance", "title": "Another"})
     desk.world.other = other
     desk.link("/HR/Library", case=None, purpose="policy", matters=[desk.world.case_b["id"]], expect=422)

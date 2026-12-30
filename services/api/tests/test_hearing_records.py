@@ -99,7 +99,7 @@ def test_a_hearing_without_any_notes_becomes_a_full_record(desk):
     missing = [q for q in rec["questions"] if q["status"] == "no_match"]
     assert missing and all("does not show that it was not asked" in q["reason"] for q in missing)
     door = next(e for e in rec["timeline"] if "1:6" in e["question"])
-    assert door["answer"] == ["1:7"] and door["kind"] in ("follow_up", "unplanned")
+    assert door["answer"] == ["1:7", "1:8"] and door["kind"] in ("follow_up", "unplanned")
     # Gaps, unknown speakers and times are shown as they are.
     assert {g["kind"] for g in rec["gaps"]} == {"silence", "inaudible"}
     unknown = next(s for s in rec["segments"] if s["ref"] == "1:11")
@@ -365,3 +365,38 @@ def test_permanent_removal_takes_everything_of_a_hearing_with_it(desk, db, owner
     for model in (m.HearingPlan, m.ScriptVersion, m.PreparationRun, m.HearingRecord, m.HearingRecordVersion, m.ChairReview, m.TranscriptIntake, m.CaseDocument, m.TranscriptVersion, m.Meeting):
         assert db.scalar(select(func.count()).select_from(model)) == 0, model.__name__
     assert hearings.start_due(db, m.now()) == 0
+
+
+def test_a_request_for_personal_data_finds_scripts_records_and_the_private_review(desk, owner):
+    send(desk, vtt(HEARING))
+    url = f"/meetings/{desk.x['id']}"
+    review = owner.get(f"{url}/chair-review")
+    owner.call("PUT", f"{url}/chair-review", json={"items": review["items"], "notes": "Jamie Marsh seemed unwell"}, version=review["version"])
+    kinds = {x["kind"] for x in owner.post("/ops/subject-access", {"client_id": desk.matter["client_id"], "names": ["Marsh"]})}
+    assert "chair_reviews" in kinds or "Private review by the chair" in kinds
+
+
+def test_the_migration_leaves_an_existing_database_as_it_was(owner, world, db):
+    """The upgrade of a database that is in use: the earlier rows stay the same and nothing is set to be prepared."""
+    from alembic import command
+    from alembic.config import Config
+    from conftest import ROOT
+    from sqlalchemy import text
+
+    config = Config()
+    config.set_main_option("script_location", str(ROOT / "services/api/migrations"))
+    x = owner.post("/meetings", {"client_id": world.a["id"], "matter_id": world.case_a["id"], "title": "Disciplinary hearing", "starts_at": (m.now() + timedelta(days=1)).isoformat(), "meeting_type": "hearing"})
+    owner.call("POST", f"/meetings/{x['id']}/import-transcript", files={"file": ("a.vtt", vtt(HEARING))})
+    tables = ["clients", "matters", "meetings", "sources", "source_versions", "source_chunks", "transcript_versions", "transcript_segments", "speakers", "matter_sources", "settings", "audit_events"]
+    look = lambda: {t: db.execute(text(f"SELECT md5(coalesce(string_agg(r::text, '|' ORDER BY r::text), '')) FROM (SELECT to_jsonb(x) AS r FROM {t} x) y")).scalar() for t in tables}  # noqa: E731, S608
+    before = look()
+    db.commit()
+    command.downgrade(config, "0007")
+    try:
+        old = look()
+        db.commit()
+    finally:
+        command.upgrade(config, "head")
+    now = look()
+    assert now == before and {t for t in tables if old[t] != now[t]} <= {"source_versions", "source_chunks", "sources"}
+    assert db.scalar(select(func.count()).select_from(m.HearingPlan)) == 0 and owner.get(f"/meetings/{x['id']}/hearing")["state"] == "not_set_up"

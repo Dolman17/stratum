@@ -131,13 +131,13 @@ def _xlsx(path: Path) -> list[dict[str, Any]]:
         rows, size = [f"Sheet: {sheet.title}"], 0
         spans: list[list[Any]] = []
         at = len(rows[0]) + 1
-        for number, row in enumerate(sheet.iter_rows(values_only=True), (sheet.min_row or 1)):
+        for number, row in enumerate(sheet.iter_rows(values_only=True), 1):
             cells = ["" if v is None else str(v) for v in row]
             whole = " | ".join(cells)
             line = whole.strip(" |")
             if line:
                 start = at - (len(whole) - len(whole.lstrip(" |")))
-                for column, value in enumerate(cells, (sheet.min_column or 1)):
+                for column, value in enumerate(cells, 1):
                     if value.strip():
                         spans.append([max(at, start), min(at + len(line), start + len(value)), f"{get_column_letter(column)}{number}"])
                     start += len(value) + 3

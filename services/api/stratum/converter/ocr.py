@@ -24,6 +24,7 @@ def recognise(path: Path, mime: str, pages: list[int]) -> list[dict[str, Any]]:
     out = []
     try:
         doc = pymupdf.open(path, filetype={"image/png": "png", "image/jpeg": "jpeg"}.get(mime, "pdf"))
+        doc.load_page(0)  # A damaged picture is only noticed here.
     except Exception as exc:
         raise ConversionError("The picture could not be opened") from exc
     with doc:
