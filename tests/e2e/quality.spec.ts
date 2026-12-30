@@ -28,7 +28,7 @@ for (const theme of ["dark", "light"] as const)
 
 for (const [index, name] of [...ROUTES, ...DETAILS].entries())
   test(`every button does something: ${name}`, async ({ page }) => {
-    test.setTimeout(50_000);
+    test.setTimeout(name.includes("view=month") ? 150_000 : 50_000);  // A month has 42 days to press, and each opens another page.
     const routes = [index < ROUTES.length ? name : (await details(page))[index - ROUTES.length]];
     const dead: string[] = [];
     let calls = 0;

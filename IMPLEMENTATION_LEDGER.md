@@ -119,7 +119,7 @@ Kept because automated tests with stand-ins had missed them.
 - Connections, health checks and health records: ADR-0011.
 - Live events refresh only what they can change. An event that Stratum does not recognise, or a finished job of most kinds, still refreshes everything on screen.
 
-- Calendar and two-way synchronisation: ADR-0012 and docs/CALENDAR.md. Stages 2 to 5 of 10 are built (accounts, lists of calendars, reading and writing events, and synchronisation of two calendars). Writing is switched off, works only with test calendars, and has been tested only with simulated providers.
+- Calendar and two-way synchronisation: ADR-0012 and docs/CALENDAR.md. Stages 2 to 5 and 7 of 10 are built (accounts, lists of calendars, reading and writing events, synchronisation of two calendars, and the Calendar screen). Stage 6, the live test, waits for the owner. Writing is switched off, works only with test calendars, and has been tested only with simulated providers.
 - Email is sent from an account that may send it, even when that account's last synchronisation had a problem. Before, a calendar fault stopped approved email.
 - Links to a next page keep their query. Before, a meeting with more than one page of transcripts asked for the first page again and again.
 - The calendar period moves forward each day, missed deletions are found, and permanently removed events stay away. Before, the period was fixed at the first synchronisation.

@@ -48,6 +48,7 @@ These checks only read. Nothing is written to any calendar.
 - [ ] The calendars listed for each account match the provider's own list, including shared ones
 - [ ] **Read** on a Microsoft test calendar: a single event, a weekly series with one moved date, and an all-day event arrive with the right London times
 - [ ] An event deleted at each provider becomes cancelled in Stratum
+- [ ] The Calendar screen shows a week with the same events and London times as Google Calendar and Outlook, each once
 - [ ] An event moved to another Microsoft calendar keeps its ID
 
 ### Changing test calendars (Stage 6, only after the owner approves it)
