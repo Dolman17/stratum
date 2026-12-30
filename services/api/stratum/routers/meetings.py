@@ -84,9 +84,8 @@ class FromEvent(BaseModel):
 
 @router.post("/calendar-events/{id}/meeting", response_model=MeetingOut, status_code=201, tags=["meetings"])
 def from_event(id: uuid.UUID, body: FromEvent, ctx: Context):
-    e = ctx.get(m.CalendarEvent, id)
-    existing = ctx.db.scalar(select(m.Meeting).where(m.Meeting.calendar_event_id == id))
-    if existing:
+    e = calendar_view.original(ctx, ctx.get(m.CalendarEvent, id))
+    if ctx.db.scalar(select(m.Meeting.id).where(m.Meeting.calendar_event_id == e.id)):
         raise conflict("already_created", "A meeting record already exists for this event")
     if e.client_id and e.client_id != body.client_id:
         raise conflict("different_client", "This event was matched to a different client")

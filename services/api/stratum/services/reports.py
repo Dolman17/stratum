@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -42,16 +42,49 @@ def calendar_events(ctx: Ctx, *where: Any, meetings: Any = ()) -> list[m.Calenda
     return sorted(out, key=lambda e: e.starts_at)
 
 
+def _agenda(ctx: Ctx, start: datetime, end: datetime, who: Any) -> list[dict[str, Any]]:
+    """Meeting records and calendar events that touch a period, each once, whole days first."""
+    M, E = m.Meeting, m.CalendarEvent  # noqa: N806
+    meets = ctx.all(M, M.starts_at < end, or_(M.ends_at > start, M.starts_at >= start), M.status != "cancelled", M.archived_at.is_(None))
+    events = calendar_events(ctx, E.starts_at < end, E.ends_at > start, meetings=meets)
+    line = lambda kind, x, whole, busy: {"kind": kind, "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "ends_at": _iso(x.ends_at), "status": x.status, "join_url": x.join_url, "all_day": whole, "busy": busy, **who(x)}  # noqa: E731
+    out = [line("meeting", x, False, True) for x in meets] + [line("event", x, x.all_day, x.availability != "free") for x in events]
+    return sorted(out, key=lambda a: (not a["all_day"], a["starts_at"]))
+
+
+def _clashes(agenda: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Two things at the same time. Whole days and events that leave you free do not count. Without an end, only the start is known."""
+    at = datetime.fromisoformat
+    timed = {(a["kind"], a["id"]): (at(a["starts_at"]), at(a["ends_at"]) if a["ends_at"] else at(a["starts_at"]) + timedelta(minutes=1), a) for a in agenda if a["busy"] and not a["all_day"]}
+    rows, out = sorted(timed.values(), key=lambda r: (r[0], r[1])), []
+    for i, (_, end, a) in enumerate(rows):
+        for start, end2, b in rows[i + 1 :]:
+            if start >= end:
+                break
+            out.append({"title": f"{a['title'] or '(no title)'} and {b['title'] or '(no title)'}", "starts_at": _iso(start), "ends_at": _iso(min(end, end2)) if a["ends_at"] and b["ends_at"] else None,
+                        "both": [{k: x[k] for k in ("kind", "id", "title")} for x in (a, b)]})  # fmt: skip
+    return out
+
+
+def _to_prepare(ctx: Ctx, start: datetime, end: datetime, who: Any) -> list[dict[str, Any]]:
+    """Meetings that nobody has prepared, and events filed under a client that have no meeting record."""
+    M, E = m.Meeting, m.CalendarEvent  # noqa: N806
+    start = max(start, m.now())
+    meets = ctx.all(M, M.starts_at >= start, M.starts_at < end, M.status != "cancelled", M.archived_at.is_(None))
+    out = [{"kind": "meeting", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "basis": "No preparation yet", **who(x)} for x in meets if x.status == "planned"]
+    recorded = set(ctx.db.scalars(select(M.calendar_event_id).where(M.calendar_event_id.is_not(None), M.archived_at.is_(None))))
+    events = calendar_events(ctx, E.starts_at >= start, E.starts_at < end, E.client_id.is_not(None), E.all_day.is_(False), meetings=meets)
+    out += [{"kind": "event", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "basis": "No meeting record yet", **who(x)} for x in events if x.id not in recorded]
+    return sorted(out, key=lambda a: a["starts_at"])
+
+
 def my_day(ctx: Ctx, day: date) -> dict[str, Any]:
     start, end = day_bounds(day)
     names = {c.id: c.name for c in ctx.all(m.Client)}
     refs = {x.id: x.reference for x in ctx.all(m.Matter)}
     who = lambda r: {"client": names.get(r.client_id), "matter_id": str(r.matter_id) if r.matter_id else None, "reference": refs.get(r.matter_id)}  # noqa: E731
-    meets = ctx.all(m.Meeting, m.Meeting.starts_at < end, func.coalesce(m.Meeting.ends_at, m.Meeting.starts_at) >= start, m.Meeting.status != "cancelled", m.Meeting.archived_at.is_(None))
-    agenda = [{"kind": "meeting", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "ends_at": _iso(x.ends_at), "status": x.status, "join_url": x.join_url, "all_day": False, **who(x)} for x in meets]
-    events = calendar_events(ctx, m.CalendarEvent.starts_at < end, m.CalendarEvent.ends_at > start, meetings=meets)
-    agenda += [{"kind": "event", "id": str(x.id), "title": x.title, "starts_at": _iso(x.starts_at), "ends_at": _iso(x.ends_at), "status": x.status, "join_url": x.join_url, "all_day": x.all_day, **who(x)} for x in events]
-    agenda.sort(key=lambda a: (not a["all_day"], a["starts_at"]))
+    agenda = _agenda(ctx, start, end, who)
+    after = _agenda(ctx, *day_bounds(day + timedelta(days=1)), who)
     T, D = m.Task, m.Deadline
     soon = end + timedelta(days=7)
     tasks = ctx.all(T, T.state == "open", T.archived_at.is_(None), (T.due_at < soon) | T.priority.in_(("urgent", "high")), limit=200)
@@ -73,7 +106,8 @@ def my_day(ctx: Ctx, day: date) -> dict[str, Any]:
             for c in ctx.all(m.Commitment, m.Commitment.direction == "ours", m.Commitment.state == "open", m.Commitment.archived_at.is_(None))]  # fmt: skip
     intake = ctx.db.scalar(ctx.scope(select(func.count()).select_from(m.Email).where(m.Email.status == "new", m.Email.archived_at.is_(None)), m.Email)) or 0
     approvals = ctx.db.scalar(select(func.count()).select_from(m.Approval).where(m.Approval.status == "pending", m.Approval.expires_at > m.now())) if ctx.is_owner else 0
-    return {"date": day.isoformat(), "agenda": agenda, "priorities": priorities, "waiting": waiting, "drafts": drafts, "commitments": ours, "new_intake": intake, "pending_approvals": approvals or 0}
+    return {"date": day.isoformat(), "agenda": agenda, "priorities": priorities, "waiting": waiting, "drafts": drafts, "commitments": ours, "new_intake": intake, "pending_approvals": approvals or 0,
+            "tomorrow": after, "clashes": _clashes([*agenda, *after]), "to_prepare": _to_prepare(ctx, start, soon, who)}  # fmt: skip
 
 
 def week_plan(ctx: Ctx, monday: date) -> dict[str, Any]:
@@ -82,11 +116,10 @@ def week_plan(ctx: Ctx, monday: date) -> dict[str, Any]:
 
 def _day_plan(ctx: Ctx, day: date) -> dict[str, Any]:
     start, end = day_bounds(day)
-    meets = ctx.all(m.Meeting, m.Meeting.starts_at >= start, m.Meeting.starts_at < end, m.Meeting.status != "cancelled", m.Meeting.archived_at.is_(None), order=m.Meeting.starts_at)
-    events = calendar_events(ctx, m.CalendarEvent.starts_at >= start, m.CalendarEvent.starts_at < end, meetings=meets)
     tasks = ctx.all(m.Task, m.Task.due_at >= start, m.Task.due_at < end, m.Task.state.in_(("open", "waiting")), m.Task.archived_at.is_(None), order=m.Task.due_at)
     deadlines = ctx.all(m.Deadline, m.Deadline.due_at >= start, m.Deadline.due_at < end, m.Deadline.state == "open", m.Deadline.archived_at.is_(None), order=m.Deadline.due_at)
-    out: list[dict[str, Any]] = [{"kind": "meeting", "id": str(x.id), "title": x.title, "at": _iso(x.starts_at)} for x in meets] + [{"kind": "event", "id": str(x.id), "title": x.title, "at": _iso(x.starts_at)} for x in events]
+    agenda = _agenda(ctx, start, end, lambda x: {})
+    out: list[dict[str, Any]] = [{"kind": a["kind"], "id": a["id"], "title": a["title"], "at": a["starts_at"], "all_day": a["all_day"], "continues": datetime.fromisoformat(a["starts_at"]) < start} for a in agenda]
     out += [{"kind": "deadline", "id": str(x.id), "title": x.title, "at": _iso(x.due_at), "matter_id": str(x.matter_id)} for x in deadlines]
     out += [{"kind": "task", "id": str(x.id), "title": x.title, "at": _iso(x.due_at), "version": x.version, "matter_id": str(x.matter_id) if x.matter_id else None} for x in tasks]
     return {"date": day.isoformat(), "items": out}
@@ -154,7 +187,7 @@ def morning(db: Session, row: m.Job) -> dict[str, Any]:
             data = my_day(Ctx(db, user), day)
             _save(db, "morning_digest", day, day, data, None, user.id)
             overdue = sum(p["overdue"] for p in data["priorities"])
-            notify(db, user.id, "digest", f"Today: {len(data['agenda'])} in the diary, {len(data['priorities'])} priorities, {overdue} overdue", "/", f"morning:{user.id}:{day}")
+            notify(db, user.id, "digest", f"Today: {len(data['agenda'])} in the diary, {len(data['priorities'])} priorities, {overdue} overdue{f', {len(clashes)} at the same time as another' if (clashes := data['clashes']) else ''}", "/", f"morning:{user.id}:{day}")
             made += 1
     return {"digests": made}
 

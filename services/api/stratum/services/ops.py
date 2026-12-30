@@ -270,6 +270,7 @@ def purge_source(db: Session, s: m.Source, label: str = "[Removed under the rete
         if keep:
             raise conflict("policy_in_use", f"“{s.title}” is a client policy or template. Archive that record before purging")
         db.execute(delete(V).where(V.id.in_(ids)))
+    db.execute(delete(m.PrepPack).where(m.PrepPack.client_id == s.client_id, cast(m.PrepPack.content, String).contains(str(s.id))))  # They name the file, and can be prepared again.
     s.state, s.title, s.path = "purged", label, None
     return pointers
 

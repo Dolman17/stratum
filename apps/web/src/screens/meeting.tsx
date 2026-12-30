@@ -1,10 +1,10 @@
 import { Bookmark, Mic, Pause, Play, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { del, patch, post, raw, upload, urlFor, type S } from "@/lib/api";
 import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
 import { desktop, type CaptureStatus, type Device, type Spool } from "@/lib/desktop";
-import { bytes, clock, dateTime, label, time } from "@/lib/format";
+import { bytes, clock, date, dateTime, label, time } from "@/lib/format";
 import { importRecording } from "@/lib/recording";
 import { useAiDone } from "@/ui/ai";
 import { DraftCard, NewDraft } from "@/ui/approval";
@@ -346,18 +346,21 @@ function Minutes({ m, open }: P) {
   );
 }
 
-type Pack = { matter?: { reference: string; title: string }; allegations?: { id: string; number: number; text: string; supports: number; contradicts: number }[]; evidence?: { id: string; allegation_id: string; relation: string; quote: string; source_version_id: string; locator: Locator }[]; gaps?: { text: string }[]; policies?: { title: string; version: number; source_version_id: string }[]; terms?: Record<string, string> | null };
+type Pack = { matter?: { reference: string; title: string }; allegations?: { id: string; number: number; text: string; supports: number; contradicts: number }[]; evidence?: { id: string; allegation_id: string; relation: string; quote: string; source_version_id: string; locator: Locator }[]; gaps?: { text: string }[]; policies?: { title: string; version: number; source_version_id: string }[]; terms?: Record<string, string> | null;
+  scope?: "matter" | "client"; meetings?: { id: string; title: string; starts_at: string; status: string; has_minutes: boolean; has_transcript: boolean }[]; tasks?: { id: string; title: string; state: string; due_at?: string | null; waiting_for?: string | null }[];
+  commitments?: { id: string; text: string; direction: string; due_at: string | null }[]; emails?: { id: string; subject: string; last_message_at: string }[]; documents?: { id: string; title: string; status: string }[]; files?: { id: string; title: string; source_version_id: string }[] };
+const Part = ({ title, children }: { title: string; children: ReactNode[] | undefined }) => (children?.length ? <Section title={<span className="text-sm">{title}</span>}><ul className="rows">{children.map((x, i) => <li key={i} className="break-words py-1.5">{x}</li>)}</ul></Section> : null);
 function PackPane({ m, open }: P) {
   const q = useGet("/meetings/{id}/pack", { id: m.id });
   const [shown, show] = useState("");
   return (
     <div className="px-4 pb-6 pt-2">
       {open && <Act run={() => post("/meetings/{id}/prepare", { id: m.id })} done="Pack prepared">{q.data ? "Update pack" : "Prepare pack"}</Act>}
-      <Load q={q} empty={<p className="mt-3 text-muted">No pack yet. Preparing one gathers the allegations, evidence, gaps and policies for this meeting.</p>}>{(pack) => {
+      <Load q={q} empty={<p className="mt-3 text-muted">No pack yet. Preparing one gathers what is already on file: allegations, evidence and gaps, open actions, earlier meetings, correspondence, documents and policies.</p>}>{(pack) => {
         const c = pack.content as Pack;
         return (
           <>
-            <p className="mb-4 mt-2 text-muted">Prepared {dateTime(pack.created_at)}</p>
+            <p className="mb-4 mt-2 text-muted">Prepared {dateTime(pack.created_at)}.{c.scope === "matter" && " Everything except the client policies is from this matter."}{c.scope === "client" && " This meeting has no matter, so only what the client has outside its matters is here."}</p>
             {c.allegations?.map((a) => (
               <Section key={a.id} title={<span className="text-sm">Allegation {a.number}</span>}>
                 <p className="mb-2">{a.text}</p>
@@ -365,6 +368,12 @@ function PackPane({ m, open }: P) {
               </Section>
             ))}
             {!!c.gaps?.length && <Section title={<span className="text-sm">Gaps to explore</span>}><ul className="space-y-1">{c.gaps.map((g, i) => <li key={i}><Status value="missing"><span className="whitespace-normal">{g.text}</span></Status></li>)}</ul></Section>}
+            <Part title="Open actions">{c.scope && [
+              ...(c.tasks ?? []).map((t) => <span key={t.id}>{t.title}<span className="block text-muted">{[t.state === "waiting" ? `Waiting${t.waiting_for ? ` for ${t.waiting_for}` : ""}` : "To do", t.due_at && `due ${date(t.due_at)}`].filter(Boolean).join(", ")}</span></span>),
+              ...(c.commitments ?? []).map((x) => <span key={x.id}>{x.text}<span className="block text-muted">{[x.direction === "ours" ? "We promised" : "They promised", x.due_at && `due ${date(x.due_at)}`].filter(Boolean).join(", ")}</span></span>)]}</Part>
+            <Part title="Earlier meetings">{c.meetings?.map((x) => <span key={x.id}><Link to={`/meetings/${x.id}${x.has_minutes ? "?tab=minutes" : x.has_transcript ? "?tab=transcript" : ""}`}>{x.title}</Link><span className="block text-muted">{date(x.starts_at)}{x.has_minutes ? ", minutes" : x.has_transcript ? ", transcript" : ""}</span></span>)}</Part>
+            <Part title="Recent correspondence">{c.emails?.map((x) => <span key={x.id}><Link to={`/intake/${x.id}`}>{x.subject || "(no subject)"}</Link><span className="block text-muted">{date(x.last_message_at)}</span></span>)}</Part>
+            <Part title="Documents">{c.scope && [...(c.documents ?? []).map((x) => <span key={x.id} className="flex flex-wrap justify-between gap-2"><Link to={`/documents/${x.id}`}>{x.title}</Link><Status value={x.status} /></span>), ...(c.files ?? []).map((x) => <Link key={x.id} to={`/sources/${x.id}`}>{x.title}</Link>)]}</Part>
             {!!c.policies?.length && <Section title={<span className="text-sm">Policies in force</span>}><ul className="rows">{c.policies.map((p) => <li key={p.source_version_id} className="py-1.5"><button className="text-accent hover:underline" aria-expanded={shown === p.source_version_id} onClick={() => show(shown === p.source_version_id ? "" : p.source_version_id)}>{p.title}, version {p.version}</button>{shown === p.source_version_id && <div className="mt-2"><SourcePreview versionId={p.source_version_id} /></div>}</li>)}</ul></Section>}
           </>
         );

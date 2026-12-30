@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import models as m
@@ -356,9 +356,37 @@ def live_view(db: Session, meeting: m.Meeting) -> dict[str, Any]:
 
 
 # --- Preparation ------------------------------------------------------------------------------------------------
+RECENT = 10
+
+
+def _on_file(db: Session, meeting: m.Meeting) -> dict[str, Any]:
+    """Earlier meetings, open actions, correspondence and documents. For a meeting about a matter, only that matter's. For any other, only what the client has outside its matters, so that one matter never shows in another's pack."""
+    mid = meeting.matter_id
+    mine = lambda M: (M.client_id == meeting.client_id, M.matter_id == mid if mid else M.matter_id.is_(None), M.archived_at.is_(None))  # noqa: E731
+    M, T, C, E, D, S, V = m.Meeting, m.Task, m.Commitment, m.Email, m.Document, m.Source, m.SourceVersion  # noqa: N806
+    filed = select(m.MatterEmail.email_id).where(m.MatterEmail.matter_id == mid) if mid else select(m.MatterEmail.email_id)
+    where = (or_(E.matter_id == mid, E.id.in_(filed)),) if mid else (E.matter_id.is_(None), E.id.not_in(filed))
+    linked = select(m.MatterSource.source_id).where(m.MatterSource.matter_id == mid) if mid else select(m.MatterSource.source_id)
+    files = db.scalars(select(S).where(S.client_id == meeting.client_id, S.id.in_(linked) if mid else S.id.not_in(linked) & S.matter_id.is_(None), S.kind.in_(("document", "attachment")), S.provider != "generated",
+                                       S.state != "purged", S.archived_at.is_(None)).order_by(S.created_at.desc()).limit(RECENT)).all()  # fmt: skip
+    latest = {v.source_id: v for v in db.scalars(select(V).where(V.source_id.in_([f.id for f in files])).order_by(V.number))}
+    return {
+        "scope": "matter" if mid else "client",
+        "meetings": [{"id": str(x.id), "title": x.title, "starts_at": x.starts_at.isoformat(), "status": x.status, "has_minutes": bool(x.minutes), "has_transcript": x.transcript_state == "available"}
+                     for x in db.scalars(select(M).where(*mine(M), M.id != meeting.id, M.starts_at < meeting.starts_at, M.status != "cancelled").order_by(M.starts_at.desc()).limit(RECENT))],
+        "tasks": [{"id": str(t.id), "title": t.title, "state": t.state, "due_at": t.due_at.isoformat() if t.due_at else None, "waiting_for": t.waiting_for} for t in db.scalars(select(T).where(*mine(T), T.state.in_(("open", "waiting"))).order_by(T.due_at.nulls_last()))],
+        "commitments": [{"id": str(c.id), "text": c.text, "direction": c.direction, "due_at": c.due_at.isoformat() if c.due_at else None} for c in db.scalars(select(C).where(*mine(C), C.state == "open").order_by(C.due_at.nulls_last()))],
+        "emails": [{"id": str(e.id), "subject": e.subject, "last_message_at": e.last_message_at.isoformat(), "channel": e.channel, "status": e.status}
+                   for e in db.scalars(select(E).where(E.client_id == meeting.client_id, *where, E.archived_at.is_(None)).order_by(E.last_message_at.desc()).limit(RECENT))],
+        "documents": [{"id": str(d.id), "title": d.title, "status": d.status} for d in db.scalars(select(D).where(*mine(D)).order_by(D.updated_at.desc()).limit(RECENT))],
+        "files": [{"id": str(f.id), "title": f.title, "source_version_id": str(latest[f.id].id)} for f in files if f.id in latest],
+    }  # fmt: skip
+
+
 def prepare(db: Session, meeting: m.Meeting) -> m.PrepPack:
     """Collect facts already on file. Every entry carries the record it came from; nothing here is generated."""
     content: dict[str, Any] = {"generated_at": m.now().isoformat(), "matter": None, "chronology": [], "allegations": [], "evidence": [], "gaps": [], "policies": [], "tasks": [], "deadlines": [], "terms": None}
+    content |= _on_file(db, meeting)
     client = db.get(m.Client, meeting.client_id)
     assert client is not None
     content["client"] = {"name": client.name, "communication_preferences": client.communication_preferences}
@@ -384,7 +412,6 @@ def prepare(db: Session, meeting: m.Meeting) -> m.PrepPack:
                 content["gaps"].append({"text": f"No evidence is linked to allegation {x.number}", "record": str(x.id)})
         content["evidence"] = [{"id": str(k.id), "allegation_id": str(k.allegation_id), "relation": k.relation, "quote": k.quote, "source_version_id": str(k.source_version_id), "locator": k.locator} for k in links[:60]]
         content["gaps"] += [{"text": g.description, "record": str(g.id)} for g in db.scalars(select(m.EvidenceGap).where(m.EvidenceGap.matter_id == mid, m.EvidenceGap.state == "open", m.EvidenceGap.kind != "not_applicable"))]
-        content["tasks"] = [{"id": str(t.id), "title": t.title, "state": t.state} for t in db.scalars(select(m.Task).where(m.Task.matter_id == mid, m.Task.state.in_(("open", "waiting")), m.Task.archived_at.is_(None)))]
         content["deadlines"] = [{"id": str(d.id), "title": d.title, "due_at": d.due_at.isoformat(), "basis": d.basis, "verified": d.verified_at is not None} for d in db.scalars(select(m.Deadline).where(m.Deadline.matter_id == mid, m.Deadline.state == "open", m.Deadline.archived_at.is_(None)).order_by(m.Deadline.due_at))]
     day = meeting.starts_at.date()
     for v, p in db.execute(select(m.ClientPolicyVersion, m.ClientPolicy).join(m.ClientPolicy, m.ClientPolicy.id == m.ClientPolicyVersion.policy_id).where(

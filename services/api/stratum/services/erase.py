@@ -325,7 +325,7 @@ def apply(db: Session, p: Plan) -> list[str]:
 
     ids, words = p.ids(), _words(db, p)
     jobs = [j.id for j in _jobs(db, p)]
-    matter_id = p.matter_id
+    matter_id, client_id = p.matter_id, p.root.client_id
     db.flush()
     db.expire_all()
     set_purge_mode(db)
@@ -370,6 +370,9 @@ def apply(db: Session, p: Plan) -> list[str]:
     for r in db.scalars(select(m.Report)):
         if _leaves(r.content) & words or gone & set(UUIDS.findall(str(r.content))):
             db.delete(r)
+    for pack in db.scalars(select(m.PrepPack).where(m.PrepPack.client_id == client_id)):  # Of other meetings. A pack can be prepared again.
+        if _leaves(pack.content) & words or gone & set(UUIDS.findall(str(pack.content))):
+            db.delete(pack)
     db.flush()
     return pointers
 
