@@ -65,5 +65,9 @@ def recognise(path: Path, mime: str, pages: list[int]) -> list[dict[str, Any]]:
     return json.loads(_run("ocr:" + ",".join(map(str, pages)), path, mime))
 
 
+def picture(path: Path, page: int) -> bytes:
+    return _run(f"page:{page}", path, "application/pdf")
+
+
 def to_pdf(path: Path, mime: str) -> bytes:
     return _run("pdf", path, mime)

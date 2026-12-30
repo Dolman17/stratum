@@ -4,6 +4,7 @@ import io
 import json
 import struct
 import subprocess
+import uuid
 import zipfile
 from email.message import EmailMessage
 
@@ -197,3 +198,26 @@ def test_hearing_settings_have_safe_limits_and_only_the_owner_changes_them(owner
     for bad in ({"lead_hours": 0}, {"lead_hours": 500}, {"folder_interval_minutes": 0}, {"send_to_cloud": True}):
         owner.call("PUT", "/settings/hearings", json={**body, **bad}, expect=422)
     sign_in(db, http, "member").call("PUT", "/settings/hearings", json=body, expect=403)
+
+
+def test_the_page_of_a_reference_is_shown_from_the_version_that_was_used(owner, world, db, work, http):
+    from conftest import sign_in
+
+    out = io.BytesIO()
+    picture(["Gate log for the north door", "Released two pallets at 07:10"]).save(out, "PDF", resolution=150)
+    owner.upload("scan.pdf", out.getvalue(), client_id=world.a["id"], matter_id=world.case_a["id"])
+    owner.upload("a.txt", b"Released two pallets at 07:10", client_id=world.a["id"], matter_id=world.case_a["id"])
+    work(None)
+    owner.get(f"/matters/{world.case_a['id']}/register")
+    from stratum.services import register
+
+    refs = {}
+    for d in register.eligible(db, uuid.UUID(world.case_a["id"])):
+        refs[d.version.filename] = citations.issue(db, d.doc.matter_id, d.doc, d.source, d.version, "Released two pallets").id
+    db.commit()
+    shot = owner.get(f"/citations/{refs['scan.pdf']}/page")
+    shown = owner.get(f"/citations/{refs['scan.pdf']}")
+    assert shown["passage"].startswith("Released two pallets") and shown["locator"]["boxes"] and shown["where"].startswith("page 1")
+    assert Image.open(io.BytesIO(shot.content)).width > 500
+    owner.get(f"/citations/{refs['a.txt']}/page", expect=404)
+    sign_in(db, http, "member").get(f"/citations/{refs['scan.pdf']}/page", expect=404)

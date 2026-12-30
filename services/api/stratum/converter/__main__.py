@@ -1,4 +1,4 @@
-"""Subprocess entry: ``python -I -m stratum.converter extract|pdf|unpack|ocr:<pages> <mime> <input> <output>``."""
+"""Subprocess entry: ``python -I -m stratum.converter extract|pdf|unpack|ocr:<pages>|page:<number> <mime> <input> <output>``."""
 
 import json
 import resource
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .core import ConversionError, extract, to_pdf
 from .mail import unpack
-from .ocr import recognise
+from .ocr import picture, recognise
 
 
 def main() -> int:
@@ -24,6 +24,8 @@ def main() -> int:
             Path(target).write_bytes(unpack(Path(source), mime))
         elif action.startswith("ocr:"):
             Path(target).write_text(json.dumps(recognise(Path(source), mime, [int(n) for n in action[4:].split(",")])))
+        elif action.startswith("page:"):
+            Path(target).write_bytes(picture(Path(source), int(action[5:])))
         else:
             Path(target).write_bytes(to_pdf(Path(source), mime))
         return 0

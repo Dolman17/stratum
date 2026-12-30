@@ -38,6 +38,19 @@ def recognise(path: Path, mime: str, pages: list[int]) -> list[dict[str, Any]]:
     return out
 
 
+def picture(path: Path, number: int) -> bytes:
+    """One page of a PDF as a picture, to show where a quoted passage stands."""
+    import pymupdf
+
+    try:
+        with pymupdf.open(path, filetype="pdf") as doc:
+            page = doc[number - 1]
+            scale = min(2.0, 1800 / max(page.rect.width, page.rect.height, 1))
+            return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False).tobytes("png")
+    except Exception as exc:
+        raise ConversionError("This page could not be shown") from exc
+
+
 def _page(png: bytes, number: int, scale: float, width: float, height: float) -> dict[str, Any]:
     with tempfile.NamedTemporaryFile(suffix=".png") as fh:
         fh.write(png)

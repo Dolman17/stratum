@@ -6,13 +6,16 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Query, Response, UploadFile
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from .. import models as m
+from .. import storage
 from ..ai import local
 from ..context import Context, Ctx, Owner
+from ..converter import runner
+from ..converter.core import ConversionError
 from ..crud import IfMatch, Page, check_version, paginate, read_schema
 from ..errors import ApiError, conflict, invalid, not_found
 from ..jobs import enqueue
@@ -454,7 +457,7 @@ class Question(Strict):
     question: str = Field(min_length=3, max_length=1000)
 
 
-class JobRef(BaseModel):
+class CaseAnswer(BaseModel):
     id: uuid.UUID
     status: str
     result: dict[str, Any] = Field(default_factory=dict)
@@ -462,19 +465,19 @@ class JobRef(BaseModel):
     question: str | None = None
 
 
-@router.post("/matters/{id}/questions", response_model=JobRef, status_code=202, tags=["register"])
+@router.post("/matters/{id}/questions", response_model=CaseAnswer, status_code=202, tags=["register"])
 def ask_case(id: uuid.UUID, body: Question, ctx: Context):
     row = analysis.question(ctx, _case(ctx, id, write=True), body.question)
     ctx.db.commit()
-    return JobRef(id=row.id, status=row.status, question=body.question)
+    return CaseAnswer(id=row.id, status=row.status, question=body.question)
 
 
-@router.get("/matters/{id}/questions", response_model=list[JobRef], tags=["register"])
+@router.get("/matters/{id}/questions", response_model=list[CaseAnswer], tags=["register"])
 def case_answers(id: uuid.UUID, ctx: Context):
     _case(ctx, id)
     J = m.Job
     rows = ctx.db.scalars(select(J).where(J.kind == "case.answer", J.matter_id == id).order_by(J.created_at.desc()).limit(20))
-    return [JobRef(id=x.id, status=x.status, result=x.result or {}, error=x.error, question=x.payload["question"]) for x in rows]
+    return [CaseAnswer(id=x.id, status=x.status, result=x.result or {}, error=x.error, question=x.payload["question"]) for x in rows]
 
 
 class TranscribeIn(Strict):
@@ -497,11 +500,56 @@ def transcribe_source(id: uuid.UUID, body: TranscribeIn, ctx: Context) -> dict[s
 
 
 # --- References -----------------------------------------------------------------------------------------------------
-@router.get("/citations/{id}", response_model=dict[str, Any], tags=["register"])
+class CitationOut(BaseModel):
+    id: uuid.UUID
+    reference: str
+    title: str
+    version: int
+    mime: str
+    source_version_id: uuid.UUID
+    quote: str
+    where: str  # The place in words, such as "page 2" or "clause 4.1".
+    precision: str
+    limitation: str | None
+    state: Literal["current", "superseded", "removed", "excluded", "withdrawn", "erased"]
+    state_note: str | None
+
+
+class OpenCitation(CitationOut):
+    before: str
+    passage: str
+    after: str
+    truncated: bool
+    locator: dict[str, Any]
+    source_id: uuid.UUID
+    newest_version_id: uuid.UUID
+    retrieved_at: datetime
+
+
+@router.get("/citations/{id}", response_model=OpenCitation, tags=["register"])
 def open_citation(id: uuid.UUID, ctx: Context):
     out = citations.open_one(ctx, id)
     ctx.db.commit()
     return out
+
+
+@router.get("/citations/{id}/page", tags=["register"], response_class=Response)
+def citation_page(id: uuid.UUID, ctx: Context):
+    """The page of a PDF that a reference points to, as a picture. The browser marks the passage on it."""
+    found = citations.open_one(ctx, id)
+    page, version = found["locator"].get("page"), ctx.db.get(m.SourceVersion, uuid.UUID(found["source_version_id"]))
+    if version is None or version.mime != "application/pdf" or not page:
+        raise ApiError(404, "no_page", "This reference has no page to show")
+    pointer, size = version.pointer, version.size
+    ctx.db.commit()
+    path = storage.materialise(pointer, size, ".pdf")
+    try:
+        picture = runner.picture(path, int(page))
+    except ConversionError as exc:
+        raise ApiError(422, "no_page", str(exc)) from exc
+    finally:
+        path.unlink(missing_ok=True)
+    return Response(picture, media_type="image/png", headers={"Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'"})
 
 
 # --- Hearings -------------------------------------------------------------------------------------------------------
@@ -706,7 +754,7 @@ class ScriptOut(BaseModel):
     created_at: datetime
     author_id: uuid.UUID | None
     sections: list[ScriptSection]
-    citations: dict[str, dict[str, Any]]
+    citations: dict[str, CitationOut]
     current: bool
     used_at_start: bool
 
