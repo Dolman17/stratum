@@ -40,7 +40,7 @@ def main() -> None:
         "| Package | Position |",
         "|---|---|",
         *(f"| {p['Name']} {p['Version']} | {NOTES[p['Name'].lower()]} |" for p in python if p["Name"].lower() in NOTES),
-        "| LibreOffice, FFmpeg, ClamAV, PostgreSQL, Redis 7, Caddy, Ollama | Separate programs in their own containers or processes. Redis 7.4 and later is RSALv2 or SSPL, which allows this use |",
+        "| LibreOffice, FFmpeg, Tesseract, ClamAV, PostgreSQL, Redis 7, Caddy, Ollama | Separate programs in their own containers or processes. Redis 7.4 and later is RSALv2 or SSPL, which allows this use |",
         "| Language and speech models | Each has its own terms, shown in Settings, AI, where you accept them. The 3B Qwen 2.5 models are for non-commercial use, so do not use them for paid work |",
         "",
         "## Accepted security findings",

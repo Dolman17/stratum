@@ -11,7 +11,7 @@ Made by `infra/licences.py` from the locked versions. Not legal advice.
 | psycopg-binary 3.3.11 | LGPL-3.0. Used unchanged as a library |
 | pymupdf 1.28.2 | AGPL-3.0 or a commercial licence from Artifex. Suitable while you alone use Stratum on your own server. **Decide before giving Stratum, or access to it, to anyone else**: publish the source to them, buy a licence, or replace it |
 | tqdm 4.70.2 | MPL-2.0 and MIT. Used unchanged |
-| LibreOffice, FFmpeg, ClamAV, PostgreSQL, Redis 7, Caddy, Ollama | Separate programs in their own containers or processes. Redis 7.4 and later is RSALv2 or SSPL, which allows this use |
+| LibreOffice, FFmpeg, Tesseract, ClamAV, PostgreSQL, Redis 7, Caddy, Ollama | Separate programs in their own containers or processes. Redis 7.4 and later is RSALv2 or SSPL, which allows this use |
 | Language and speech models | Each has its own terms, shown in Settings, AI, where you accept them. The 3B Qwen 2.5 models are for non-commercial use, so do not use them for paid work |
 
 ## Accepted security findings
@@ -20,7 +20,7 @@ Made by `infra/licences.py` from the locked versions. Not legal advice.
 | Pillow 13.0.0, CVE-2026-137940 | No fixed version exists. It affects `ImageMath`, which Stratum never calls. Pillow is here only because ReportLab needs it, and Stratum passes it no uploaded images | At each upgrade: `pip-audit` |
 
 ## Totals
-131 Python packages including development tools, 70 packages in the web screens, 285 Rust crates in the Windows app.
+132 Python packages including development tools, 70 packages in the web screens, 285 Rust crates in the Windows app.
 
 ## Python
 | Licence | Packages |
@@ -31,7 +31,7 @@ Made by `infra/licences.py` from the locked versions. Not legal advice.
 | MIT; MIT License | click-didyoumean 0.3.1, et_xmlfile 2.0.0, faster-whisper 1.2.1, h11 0.16.0, openpyxl 3.1.5, packageurl-python 0.17.6, pluggy 1.7.0, python-docx 1.2.0, PyYAML 6.0.5, rich 15.0.0, six 1.17.0, watchfiles 1.3.0 |
 | MIT License | beautifulsoup4 4.15.0, markdown-it-py 4.4.0, mdurl 0.1.2, onnxruntime 1.32.0, tomli_w 1.2.0 |
 | Apache Software License; Apache-2.0 | cyclonedx-python-lib 11.14.0, huggingface_hub 2.8.0, py-serializable 2.2.0, requests 2.34.2, types-redis 4.6.0.20241004 |
-| BSD License | Jinja2 3.1.6, prompt_toolkit 3.0.53, segno 1.6.6 |
+| BSD License | Jinja2 3.1.6, olefile 0.47, prompt_toolkit 3.0.53, segno 1.6.6 |
 | BSD; BSD License | amqp 5.4.2, billiard 4.3.2, vine 5.1.0 |
 | BSD-2-Clause | boolean.py 5.0, Pygments 2.21.1 |
 | Apache Software License | pip_audit 2.10.1, tokenizers 0.23.3 |

@@ -131,6 +131,15 @@ def test_the_model_finds_paraphrases_and_volunteered_answers_and_cannot_invent_l
     assert any(k["kind"] == "concession" and k["ref"] == "1:4" for e in rec["timeline"] for k in e["labels"])
 
 
+def test_a_question_that_the_model_finds_is_no_longer_a_follow_up_of_the_one_before(desk):
+    desk.reader.matches = [{"about": "length of service", "status": "asked", "asked": ["1:6"], "answer": ["1:7"]}]
+    send(desk, vtt([*HEARING[:8], ("Rowan Ashdown", "And who else was there?"), ("Jamie Marsh", "Nobody.")]))
+    rec = record(desk)
+    q = line(rec, "length of service")
+    entries = {r: e for e in rec["timeline"] for r in e["question"]}
+    assert entries["1:6"]["block_id"] == entries["1:8"]["block_id"] == q["id"] != entries["1:3"]["block_id"]
+
+
 def test_the_record_does_not_need_the_model(desk, ollama):
     ollama.server.shutdown()
     ollama.server.server_close()

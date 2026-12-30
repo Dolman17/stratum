@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { patch, post, upload, type S } from "@/lib/api";
 import { useAct, useGet } from "@/lib/data";
@@ -51,8 +51,8 @@ function Line({ x, open, on, toggle }: { x: Row; open: boolean; on: boolean; tog
   const recording = x.mime ? /^(audio|video)\//.test(x.mime) : false;
   return (
     <tr>
-      <td className="whitespace-nowrap font-mono text-[13px]">{x.reference}</td>
-      <td className="max-w-[340px]"><span className="break-words">{x.source_id ? <Link to={`/sources/${x.source_id}`}>{x.title}</Link> : x.title}</span>
+      <td className="whitespace-nowrap font-mono text-[13px]">{x.source_id ? <Link to={`/sources/${x.source_id}`} aria-label={`${x.reference}, open the document`}>{x.reference}</Link> : x.reference}</td>
+      <td className="max-w-[340px]"><span className="break-words">{x.title}</span>
         {x.path && x.path !== x.title && <span className="block break-all text-[13px] text-muted">{x.path}</span>}
         <span className="block text-[13px] text-muted">{x.version_number ? `Version ${x.version_number}${x.versions > 1 ? ` of ${x.versions}` : ""}` : "No version stored"}{x.pages ? `, ${plural(x.pages, "page")}` : ""}{x.duplicate_of.length > 0 && `, same content as ${x.duplicate_of.join(", ")}`}</span>
         {(x.classification === "policy") && <span className="block text-[13px] text-muted">{x.policy_version ? `Policy version ${x.policy_version}` : "Policy version not known"}, {x.applies_from ? `in effect from ${date(x.applies_from)}` : "start date not known"}. {APPLIES.find(([k]) => k === x.applicability)?.[1]}{x.applicability_note && `: ${x.applicability_note}`}</span>}</td>
@@ -126,11 +126,15 @@ export function AskCase({ matterId, open }: { matterId: string; open: boolean })
 type Fit = { meeting_id: string; title: string; starts_at: string; signs: string[]; has_transcript: boolean };
 export function CaseTranscripts({ matterId, open }: { matterId: string; open: boolean }) {
   const q = useGet("/matters/{id}/transcripts", { id: matterId });
-  const picker = useRef<HTMLInputElement>(null);
   const act = useAct();
+  const pick = () => {
+    const input = Object.assign(document.createElement("input"), { type: "file", accept: ".vtt,.srt,.docx,.txt" });
+    input.onchange = () => { const f = input.files?.[0]; if (f) void act(() => upload("/matters/{id}/transcripts", { id: matterId }, f, f.name), "Transcript received"); };
+    input.click();
+  };
   const [choosing, choose] = useState<S["TranscriptIntakeOut"] | null>(null);
   return (
-    <Section title="Hearing transcripts" action={open && <><input ref={picker} type="file" hidden accept=".vtt,.srt,.docx,.txt" aria-label="Transcript for this case" onChange={(e) => { const f = e.target.files?.[0]; if (f) void act(() => upload("/matters/{id}/transcripts", { id: matterId }, f, f.name), "Transcript received"); e.target.value = ""; }} /><Btn onClick={() => picker.current?.click()}>Upload transcript</Btn></>}>
+    <Section title="Hearing transcripts" action={open && <Btn onClick={pick}>Upload transcript</Btn>}>
       <Load q={q} empty={<p className="max-w-[72ch] text-muted">None yet. A transcript that is saved anywhere in the linked folder, or uploaded here, is matched to its hearing by what is in it.</p>}>{(rows) => <ul className="rows">{rows.map((x) => (
         <li key={x.id} className="flex flex-wrap items-start justify-between gap-3 py-2.5">
           <div className="min-w-0"><p className="break-all">{x.title}</p>{x.reason && <p className="max-w-[72ch] text-muted">{x.reason}</p>}</div>

@@ -44,7 +44,7 @@ def papers() -> dict[str, bytes]:
     for row in (("Name", "Shift", "Date"), ("J Marsh", "Late", "2 November 2026"), ("P Okoro", "Early", "2 November 2026")):
         b.active.append(row)
     img = Image.new("RGB", (1240, 900), "white")
-    draw, font = ImageDraw.Draw(img), ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 32)
+    draw, font = ImageDraw.Draw(img), ImageFont.load_default(32)
     for n, line in enumerate(("Gate log, north yard, 2 November 2026", "18:12 van in, empty", "18:41 one pallet left with a signed delivery note", "18:45 gate closed")):
         draw.text((90, 110 + n * 80), line, fill="black", font=font)
     scan = io.BytesIO()

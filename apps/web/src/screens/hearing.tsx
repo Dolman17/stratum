@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, patch, post, put, type S } from "@/lib/api";
+import { ApiError, get, patch, post, put, type S } from "@/lib/api";
 import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
 import { desktop } from "@/lib/desktop";
 import { date, dateTime, label, plural, time } from "@/lib/format";
@@ -38,7 +38,7 @@ export function OpenPanel({ id }: { id: string }) {
 // --- Who chairs, and when it is prepared ---------------------------------------------------------------------------
 export function HearingSetup({ m, open }: Of) {
   const q = useHearing(m.id);
-  const change = (v: object) => patch("/meetings/{id}/hearing", { id: m.id }, v);
+  const change = (v: object) => patch("/meetings/{id}/hearing", { id: m.id }, v, q.data?.version ?? undefined);
   return (
     <Section title="Hearing preparation" action={open && q.data && q.data.state !== "not_set_up" && <>
       <FormBtn text="Change" title="Hearing preparation" action="Save" done="Saved" initial={{ ...q.data, lead_hours: q.data.lead_minutes ? q.data.lead_minutes / 60 : null }} fields={[{ name: "hearing_type", label: "Kind of hearing", required: true, options: HEARING_TYPES }, { name: "chair", label: "Who chairs it", required: true, options: [["me", "I do"], ["someone_else", "Somebody else"], ["undecided", "Not decided yet"]] }, { name: "automation", label: "Prepare by itself", required: true, options: [["default", "As in Settings"], ["on", "Yes, for this hearing"], ["off", "No, not for this hearing"]] }, { name: "lead_hours", label: "How many hours before it starts", type: "number", min: 0.5, step: "0.5", hint: "Leave empty to use the time from Settings." }]}
@@ -84,7 +84,7 @@ export function Hearings() {
     <Section title="Hearings">
       {to_confirm.length > 0 && <div className="mb-4"><h3 className="mb-1">Are these hearings that you chair?</h3><ul className="rows">{to_confirm.map((x) => (
         <li key={x.meeting_id ?? x.event_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5"><span><span className="font-medium">{x.meeting_id ? <Link to={`/meetings/${x.meeting_id}`}>{x.title}</Link> : x.title}</span><span className="block text-muted">{dateTime(x.starts_at)}{x.client_id && `, ${clients.name(x.client_id)}`}{!x.meeting_id && ", in your calendar"}</span></span>
-          {canWrite && <span className="flex gap-2"><ConfirmHearing x={x} />{x.meeting_id && <Act kind="quiet" run={() => patch("/meetings/{id}/hearing", { id: x.meeting_id! }, { chair: "someone_else" })} done="Saved">Not mine to chair</Act>}</span>}</li>
+          {canWrite && <span className="flex gap-2"><ConfirmHearing x={x} />{x.meeting_id && <Act kind="quiet" run={() => decide(x.meeting_id!, { chair: "someone_else" })} done="Saved">Not mine to chair</Act>}</span>}</li>
       ))}</ul></div>}
       {hearings.length > 0 && <div className="overflow-x-auto"><table className="table min-w-[560px]"><thead><tr><th scope="col">When</th><th scope="col">Hearing</th><th scope="col">Script</th></tr></thead><tbody>{hearings.map((h) => (
         <tr key={h.meeting_id}><td className="whitespace-nowrap font-mono text-[13px]">{date(h.starts_at)} {time(h.starts_at)}</td><td><Link className="font-medium" to={`/meetings/${h.meeting_id}`}>{h.title}</Link><span className="block text-muted">{HEARING_TYPES.find(([k]) => k === h.hearing_type)?.[1]}</span></td><td><HearingState h={h} />{h.proposals > 0 && <Link className="block" to={`/meetings/${h.meeting_id}?tab=script`}>{plural(h.proposals, "suggested change")}</Link>}{h.state === "scheduled" && <span className="block text-muted">{dateTime(h.prepare_at)}</span>}</td></tr>
@@ -92,6 +92,7 @@ export function Hearings() {
     </Section>
   );
 }
+const decide = async (id: string, v: object) => patch("/meetings/{id}/hearing", { id }, v, (await get("/meetings/{id}/hearing", { id })).version ?? undefined);
 function ConfirmHearing({ x }: { x: S["Candidate"] }) {
   const needs = [...(x.client_id ? [] : [{ name: "client_id", label: "Client", type: "client" as const, required: true }]), ...(x.matter_id ? [] : [{ name: "matter_id", label: "Case", type: "matter" as const, required: true }])];
   return <FormBtn kind="primary" text="Yes, I chair it" aria-label={`Yes, I chair it: ${x.title}`} title={x.title} action="Confirm" done="Confirmed. Preparation follows your settings" initial={{ client_id: x.client_id, hearing_type: "disciplinary" }} intro="Stratum prepares a script from the documents of this one case. Nothing is written to your calendar."
@@ -100,8 +101,8 @@ function ConfirmHearing({ x }: { x: S["Candidate"] }) {
       let id = x.meeting_id;
       const scope = { client_id: client_id ?? x.client_id, matter_id: matter_id ?? x.matter_id };
       if (!id) id = (await post("/calendar-events/{id}/meeting", { id: x.event_id! }, { ...scope, meeting_type: hearing_type === "appeal" ? "appeal" : "hearing" } as never)).id;
-      else if (needs.length) await patch("/meetings/{id}", { id }, scope as never);
-      await patch("/meetings/{id}/hearing", { id }, { chair: "me", hearing_type });
+      else if (needs.length) await patch("/meetings/{id}", { id }, scope as never, (await get("/meetings/{id}", { id })).version);
+      await decide(id, { chair: "me", hearing_type });
     }} />;
 }
 

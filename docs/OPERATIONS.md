@@ -110,7 +110,7 @@ Permissions that Stratum asks for:
 - While a Google app is in testing, Google ends access after seven days and you connect again. Publishing the app avoids this.
 - Permission to change calendars (`calendar.events.owned` and `Calendars.ReadWrite`) is offered only after you choose **Allow test calendars** in Settings, Calendar sync.
 - For calendars, see [CALENDAR.md](CALENDAR.md).
-- For Dropbox, then map each client's folder on the client's page. Stratum reads nothing outside those folders.
+- For Dropbox, then map each client's folder on the client's page, or link a folder to one case ([HEARING_PANEL.md](HEARING_PANEL.md)). Stratum reads nothing outside those folders.
 - When a client hosts a Teams meeting, their settings usually refuse you. Stratum says so, and you import the transcript or your own recording.
 - If you change to a different application, connect your account again.
 

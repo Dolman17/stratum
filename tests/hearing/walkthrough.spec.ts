@@ -229,6 +229,11 @@ test("a second copy is not imported again, and a correction is shown before anyt
   await page.goto(`/meetings/${meeting}?tab=transcript`);
   await page.getByLabel("Transcript file").setInputFiles({ name: "again.vtt", mimeType: "text/vtt", buffer: Buffer.from(vtt()) });
   await expect(page.getByText(/already/i).first()).toBeVisible();
+  await page.goto(`/matters/${matter}?tab=documents`);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Upload transcript" }).click();
+  await (await chooser).setFiles({ name: "copy.vtt", mimeType: "text/vtt", buffer: Buffer.from(vtt().replace("NOTE ", "NOTE Copy. ")) });
+  await expect(page.getByText("The same words as", { exact: false }).first()).toBeVisible();
   await page.goto(`/meetings/${meeting}?tab=record`);
   const gate = page.locator(".script-block", { hasText: "What can you tell me about the gate?" });
   await gate.getByRole("button", { name: /^Change the record of/ }).click();

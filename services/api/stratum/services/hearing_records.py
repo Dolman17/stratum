@@ -269,15 +269,25 @@ def improve(db: Session, row: m.Job, model: m.AiModel, record: dict[str, Any], s
             status = "partially_addressed" if x["status"] == "asked" and not answer else x["status"]
             q.update(status=status, asked=_merge(q["asked"], asked), answer=_merge([] if q["basis"] == "words" and q["status"] == "volunteered" else q["answer"], answer), basis="model", reason="Matched by the local model. Check it against the transcript")
             stats["matched"] += 1
-            for ref in asked:
-                if where[ref]["block_id"] is None:
-                    where[ref]["block_id"] = q["id"]
+            _move(record["timeline"], [where[ref] for ref in asked], q["id"])
         for x in data["moments"]:
             if x["line"] in shown and not any(k["ref"] == x["line"] and k["kind"] == x["kind"] for k in where[x["line"]]["labels"]):
                 s = next(s for s in w if s["ref"] == x["line"])
                 due = DATED.search(s["text"]) if x["kind"] == "commitment" else None
                 where[x["line"]]["labels"].append({"kind": x["kind"], "ref": x["line"], "who": s["speaker"], "due": due.group(1) if due else None, "basis": "model"})
     return stats
+
+
+def _move(timeline: list[dict[str, Any]], heard: list[dict[str, Any]], block_id: str) -> None:
+    """These lines put a planned question after all. What only seemed to follow the question before now follows this one."""
+    for e in heard:
+        if e["kind"] == "planned":
+            continue
+        was, e["block_id"], e["kind"] = e["block_id"], block_id, "planned"
+        for later in timeline[next(i for i, x in enumerate(timeline) if x is e) + 1 :]:
+            if later["kind"] != "follow_up" or later["block_id"] != was:
+                break
+            later["block_id"] = block_id
 
 
 def _key(ref: str) -> tuple[int, int]:
