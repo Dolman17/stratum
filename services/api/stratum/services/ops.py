@@ -211,6 +211,34 @@ def purge(ctx: Ctx, approval_id: uuid.UUID) -> m.PurgeRun:
     return run
 
 
+def _purge_references(db: Session, ids: list[uuid.UUID]) -> None:
+    """What the hearing scripts quoted from a removed file, and what was read out of it."""
+    C, P, S = m.Citation, m.ChangeProposal, m.ScriptVersion
+    gone = {str(x) for x in db.scalars(select(C.id).where(C.source_version_id.in_(ids)))}
+    if gone:
+        db.execute(delete(m.CaseSuggestion).where(m.CaseSuggestion.citation_id.in_([uuid.UUID(x) for x in gone])))
+        matters = select(C.matter_id).where(C.source_version_id.in_(ids))
+        for row in db.scalars(select(S).where(S.matter_id.in_(matters))).all():
+            sections = [{**s, "blocks": [{**b, "text": "[Removed with the document that this quoted]", "citations": []} if gone & set(b.get("citations", [])) else b for b in s["blocks"]]} for s in row.content["sections"]]
+            if sections != row.content["sections"]:
+                db.execute(update(S).where(S.id == row.id).values(content={**row.content, "sections": sections}))
+        for p in db.scalars(select(P).where(P.matter_id.in_(matters), P.target == "script")).all():
+            if any(x in f"{p.before}{p.after}" for x in gone):
+                db.delete(p)
+        db.flush()
+        db.execute(delete(C).where(C.source_version_id.in_(ids)))
+    transcripts = list(db.scalars(select(m.TranscriptVersion).where(m.TranscriptVersion.source_version_id.in_(ids))))
+    for meeting_id in {t.meeting_id for t in transcripts}:
+        db.execute(delete(P).where(P.meeting_id == meeting_id, P.target == "record"))
+        for review in db.scalars(select(m.ChairReview).where(m.ChairReview.meeting_id == meeting_id)).all():
+            review.items = [x for x in review.items if x["yours"] or not x["refs"]]
+    db.execute(delete(m.DocumentAnalysis).where(m.DocumentAnalysis.source_version_id.in_(ids)))
+    db.execute(delete(m.SourceLayout).where(m.SourceLayout.source_version_id.in_(ids)))
+    db.execute(update(m.TranscriptIntake).where(m.TranscriptIntake.source_version_id.in_(ids)).values(source_version_id=None, candidates=[]))
+    db.execute(update(m.FolderItem).where(m.FolderItem.version_id.in_(ids)).values(version_id=None))
+    db.execute(update(m.CaseDocument).where(m.CaseDocument.reviewed_version_id.in_(ids)).values(reviewed_version_id=None))
+
+
 def purge_source(db: Session, s: m.Source, label: str = "[Removed under the retention schedule]") -> list[str]:
     """Remove content and every index of it. A tombstone row stays, so the deletion itself can be shown."""
     V = m.SourceVersion
@@ -223,6 +251,7 @@ def purge_source(db: Session, s: m.Source, label: str = "[Removed under the rete
         db.execute(delete(m.EvidenceLink).where(m.EvidenceLink.source_version_id.in_(ids)))
         db.execute(delete(m.AiContextItem).where(m.AiContextItem.source_version_id.in_(ids)))
         db.execute(delete(m.SourceChunk).where(m.SourceChunk.source_version_id.in_(ids)))
+        _purge_references(db, ids)
         db.execute(update(m.ChronologyEvent).where(m.ChronologyEvent.source_version_id.in_(ids)).values(source_version_id=None))
         for model, column in ((m.EmailMessage, "source_version_id"), (m.Attachment, "source_version_id"), (m.Bundle, "output_version_id"), (m.Capture, "audio_version_id"),
                               (m.Recording, "source_version_id"), (m.Recording, "normalised_version_id"), (m.Document, "imported_version_id"), (m.SourceVersion, "derived_from_id")):  # fmt: skip
@@ -233,7 +262,7 @@ def purge_source(db: Session, s: m.Source, label: str = "[Removed under the rete
         transcripts = select(m.TranscriptVersion.id).where(m.TranscriptVersion.source_version_id.in_(ids))
         found = list(db.scalars(transcripts))
         if s.kind == "transcript" and s.external_id and s.external_id.startswith("transcript:"):
-            found += list(db.scalars(select(m.TranscriptVersion.id).where(m.TranscriptVersion.meeting_id == uuid.UUID(s.external_id.split(":", 1)[1]))))
+            found += list(db.scalars(select(m.TranscriptVersion.id).where(m.TranscriptVersion.meeting_id == uuid.UUID(s.external_id.split(":")[1]))))
         if s.kind == "transcript":
             db.execute(delete(m.TranscriptSegment).where(m.TranscriptSegment.transcript_id.in_(found)))
         db.execute(update(m.TranscriptVersion).where(m.TranscriptVersion.source_version_id.in_(ids)).values(source_version_id=None))

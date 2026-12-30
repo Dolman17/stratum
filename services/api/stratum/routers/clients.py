@@ -58,6 +58,11 @@ def _root(ctx: Ctx, x: m.ClientFolderRoot, changes: dict[str, Any] | None = None
         a, b = clean.lower() + "/", other.path.lower() + "/"
         if other.client_id != x.client_id and (a.startswith(b) or b.startswith(a)):
             raise invalid("This folder overlaps another client's folder", path="Overlaps another client")
+    L = m.FolderLink
+    for link in ctx.db.scalars(select(L).where(L.state != "unlinked", L.client_id != x.client_id)):
+        a, b = clean.lower() + "/", link.path.lower() + "/"
+        if a.startswith(b) or b.startswith(a):
+            raise invalid("This folder overlaps a folder that is linked for another client", path="Overlaps another client")
     if changes is None:
         x.path = clean
     elif "path" in changes:

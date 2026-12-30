@@ -1,4 +1,4 @@
-"""Subprocess entry: ``python -I -m stratum.converter extract|pdf <mime> <input> <output>``."""
+"""Subprocess entry: ``python -I -m stratum.converter extract|pdf|unpack|ocr:<pages> <mime> <input> <output>``."""
 
 import json
 import resource
@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 from .core import ConversionError, extract, to_pdf
+from .mail import unpack
+from .ocr import recognise
 
 
 def main() -> int:
@@ -13,11 +15,15 @@ def main() -> int:
     resource.setrlimit(resource.RLIMIT_CPU, (110, 120))
     resource.setrlimit(resource.RLIMIT_FSIZE, (600 * 1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    if action == "extract":  # LibreOffice reserves more address space than this, so PDF conversion is bounded by time only.
+    if action != "pdf":  # LibreOffice reserves more address space than this, so PDF conversion is bounded by time only.
         resource.setrlimit(resource.RLIMIT_AS, (3 * 1024**3,) * 2)
     try:
         if action == "extract":
             Path(target).write_text(json.dumps(extract(Path(source), mime)))
+        elif action == "unpack":
+            Path(target).write_bytes(unpack(Path(source), mime))
+        elif action.startswith("ocr:"):
+            Path(target).write_text(json.dumps(recognise(Path(source), mime, [int(n) for n in action[4:].split(",")])))
         else:
             Path(target).write_bytes(to_pdf(Path(source), mime))
         return 0

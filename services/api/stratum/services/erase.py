@@ -39,6 +39,8 @@ LABELS = {
     "research_sessions": "Research", "captures": "Quick notes", "time_entries": "Time entries", "timers": "Timers", "chronology_events": "Chronology entries", "recordings": "Recordings",
     "transcript_versions": "Transcripts", "settlements": "Settlements", "negotiation_entries": "Negotiation entries", "bundles": "Bundles", "calendar_events": "Calendar entries",
     "assignments": "Assignment details", "client_access": "Access given to other people", "legal_holds": "Ended legal holds", "emails": "Logged calls and messages",
+    "folder_links": "Linked folders", "folder_items": "Files of linked folders", "case_documents": "Document register", "case_suggestions": "Suggestions from documents", "citations": "References to documents",
+    "hearing_plans": "Hearings", "script_versions": "Hearing scripts", "hearing_record_versions": "Hearing records", "chair_reviews": "Private reviews by the chair",
 }  # fmt: skip
 T = m.Base.metadata.tables
 # Rows with a matter that are not simply deleted with it.
@@ -50,7 +52,7 @@ CARRIERS = [
     ("recordings", "source_version_id"), ("recordings", "normalised_version_id"), ("transcript_versions", "source_version_id"), ("captures", "audio_version_id"), ("bundles", "output_version_id"),
     ("email_messages", "source_version_id"), ("attachments", "source_version_id"), ("documents", "imported_version_id"),
 ]  # fmt: skip
-NOT_USE = {"source_chunks", "ai_context_items", "source_versions"}
+NOT_USE = {"source_chunks", "ai_context_items", "source_versions", "source_layouts", "document_analyses", "folder_items", "case_documents", "transcript_intakes", "citations"}
 UUIDS = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 BACKUPS = "Copies stay in earlier backups until those are replaced: 14 nightly and 3 for a computer on the server, and as many as you keep on your computer."
 
@@ -201,7 +203,7 @@ def _files(db: Session, p: Plan) -> None:
         if table == "email_messages":
             where = or_(where, t.c.email_id.in_(p.threads))
         versions |= {v for v in db.scalars(select(t.c[column]).where(where)) if v}
-    names = [f"transcript:{x}" for x in p.rows["meetings"]]
+    names = [name for x in p.rows["meetings"] for name in (f"transcript:{x}", f"hearing-record:{x}", *(f"transcript:{x}:{n}" for n in range(2, 21)))]
     owned: Any = or_(m.Source.id.in_(select(m.SourceVersion.source_id).where(m.SourceVersion.id.in_(versions))), m.Source.external_id.in_(names))
     if mid := p.matter_id:
         owned = or_(owned, m.Source.matter_id == mid, m.Source.id.in_(select(m.MatterSource.source_id).where(m.MatterSource.matter_id == mid)))

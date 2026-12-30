@@ -22,18 +22,21 @@ NOT_SEARCHED = {
     "source_versions": "Technical details of a file. Its name is searched with the file",
     "jobs": "Work in progress. Deleted after 30 days",
     "events": "Live updates. Deleted after three days",
-    "recording_chunks": "Parts of an upload", "ai_runs": "Costs and model names", "legal_holds": "A hold is about a matter and not a person",
+    "source_layouts": "Where words stand on a page. The words are searched with the file", "recording_chunks": "Parts of an upload", "ai_runs": "Costs and model names", "legal_holds": "A hold is about a matter and not a person",
 }  # fmt: skip
 TECHNICAL = {
     "sha256", "pointer", "mime", "external_id", "external_thread_id", "recurring_event_id", "ical_uid", "change_version", "label", "rfc_message_id", "message_id_header", "payload_hash", "context_hash", "content_hash", "input_hash",
     "previous_hash", "hash", "expected_sha256", "upload_key", "dedupe_key", "origin_ref", "idempotency_key", "target_id", "action", "jurisdiction", "timezone", "model", "language",
     "calculation_version", "attachment_version_ids", "locator", "stage", "from_value", "to_value", "embedding_model", "warnings", "template_version", "join_url", "link", "task", "redacted_context",
+    "words_hash", "occurrence", "folder_id", "namespace", "cursor", "fingerprint", "revision", "key", "prompt_version", "section_id", "block_id",
 }  # fmt: skip
 NAMES = {
     "participants": "People in a matter", "meeting_questions": "Meeting question", "knowledge_notes": "Note", "outbound_drafts": "Email draft or reply", "emails": "Email thread or call", "email_messages": "Email",
     "chronology_events": "Chronology", "negotiation_entries": "Negotiation", "research_sessions": "Research", "captures": "Quick note", "ai_jobs": "Request to AI", "ai_outputs": "Answer from AI",
     "document_versions": "Document text", "prep_packs": "Preparation pack", "matter_stage_history": "Change to a matter", "approvals": "Approval request", "sources": "File name", "commitments": "Commitment",
-    "speakers": "Speaker in a transcript", "time_entries": "Time entry", "settlement_terms": "Settlement term", "settlement_calculations": "Settlement calculation", "client_relationships": "Relationship",
+    "folder_links": "Linked folder", "folder_items": "File name in a linked folder", "case_documents": "Document register", "case_suggestions": "Suggestion from a document", "citations": "Reference to a document",
+    "hearing_plans": "Hearing progress and notes", "preparation_runs": "Hearing preparation", "script_versions": "Hearing script", "change_proposals": "Suggested change", "transcript_intakes": "Transcript file",
+    "hearing_record_versions": "Hearing record", "chair_reviews": "Private review by the chair", "speakers": "Speaker in a transcript", "time_entries": "Time entry", "settlement_terms": "Settlement term", "settlement_calculations": "Settlement calculation", "client_relationships": "Relationship",
 }  # fmt: skip
 PEOPLE = {"participants": "name", "contacts": "name", "settlements": "employee_name", "speakers": "display_name"}
 

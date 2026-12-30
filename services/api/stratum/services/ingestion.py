@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import re
 import socket
 import struct
 import uuid
+import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
@@ -17,23 +20,27 @@ from .. import models as m
 from .. import storage
 from ..config import get_settings
 from ..converter import runner
-from ..converter.core import DOCX, PPTX, XLSX, ConversionError
+from ..converter.core import DOCX, MSG, PPTX, XLSX, ZIP, ConversionError
 from ..db import outside
 from ..errors import ApiError, conflict, invalid
 from ..events import emit
-from ..jobs import Defer, Retry, enqueue, job
+from ..jobs import Defer, Retry, enqueue, heartbeat, job
 
 EXTENSIONS = {
     ".pdf": "application/pdf", ".docx": DOCX, ".xlsx": XLSX, ".pptx": PPTX, ".txt": "text/plain", ".md": "text/plain",
     ".csv": "text/csv", ".html": "text/html", ".htm": "text/html", ".eml": "message/rfc822", ".vtt": "text/vtt", ".srt": "text/plain",
+    ".msg": MSG, ".zip": ZIP,
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
     ".mp4": "video/mp4", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".flac": "audio/flac", ".webm": "audio/webm",
 }  # fmt: skip
 MAGIC: list[tuple[str, tuple[str, ...]]] = [
-    ("application/pdf", (".pdf",)), ("zip", (".docx", ".xlsx", ".pptx")), ("image/png", (".png",)), ("image/jpeg", (".jpg", ".jpeg")),
+    ("application/pdf", (".pdf",)), ("zip", (".docx", ".xlsx", ".pptx", ".zip")), ("image/png", (".png",)), ("image/jpeg", (".jpg", ".jpeg")),
 ]  # fmt: skip
 AUDIO = ("audio/", "video/")
 CHUNK = 1200
+HOLDERS = ("message/rfc822", MSG, ZIP)  # May hold further files.
+DEPTH, OCR_PAGES, OCR_AT_ONCE = 3, 500, 4
+POOR = 60  # Below this, recognised text is likely to contain mistakes that matter.
 
 
 def safe_name(name: str) -> str:
@@ -63,6 +70,10 @@ def detect(filename: str, head: bytes) -> str:
     if mime is None:
         raise invalid("This file type is not supported", file="Unsupported type")
     found = _signature(head)
+    if ext == ".msg":
+        if not head.startswith(b"\xd0\xcf\x11\xe0"):
+            raise invalid("The file content does not match its extension", file="Content mismatch")
+        return mime
     if found == "blocked":
         raise invalid("This file type is not supported. Save older Office files as .docx or .xlsx first", file="Unsupported content")
     for kind, extensions in MAGIC:
@@ -135,7 +146,7 @@ def add_version(
     version = m.SourceVersion(
         client_id=source.client_id, source_id=source.id, number=number, sha256=blob.sha256, pointer=blob.pointer, size=blob.size, mime=mime,
         filename=filename, revision=revision, derived_from_id=derived_from, scan_status="clean" if trusted else "pending",
-        extraction_status="not_applicable" if media or mime.startswith("image/") else "pending",
+        extraction_status="not_applicable" if media else "pending",
     )  # fmt: skip
     db.add(version)
     db.flush()
@@ -185,10 +196,98 @@ def store_chunks(db: Session, version: m.SourceVersion, pages: list[dict[str, An
     db.add_all(m.SourceChunk(client_id=version.client_id, source_version_id=version.id, ordinal=i, **c) for i, c in enumerate(chunks))
     version.extraction_status, version.extraction_error = "done", None
     version.page_count = max((p["page"] for p in pages if p.get("page")), default=None)
+    db.execute(delete(m.SourceLayout).where(m.SourceLayout.source_version_id == version.id))
+    offset = 0
+    for i, p in enumerate(pages):
+        if layout := p.get("layout"):
+            db.add(m.SourceLayout(client_id=version.client_id, source_version_id=version.id, ordinal=i, page=p.get("page"), char_start=offset, **_layout(layout)))
+        offset += len(p["text"]) + 1
     db.flush()
     if chunks:
         enqueue(db, "ingest.embed", {"version_id": str(version.id)}, client_id=version.client_id, idempotency_key=f"embed:{version.id}:{get_settings().embedding_model}", priority="overnight")
     return len(chunks)
+
+
+def _layout(layout: dict[str, Any]) -> dict[str, Any]:
+    """Places only. The few words about a sheet or a message are kept with the first place."""
+    extra = {k: v for k, v in layout.items() if k not in ("kind", "width", "height", "quality", "spans")}
+    return {"kind": layout["kind"], "width": layout.get("width"), "height": layout.get("height"), "quality": layout.get("quality"), "spans": [extra, *layout["spans"]]}
+
+
+def _recognise(db: Session, row: m.Job, path: Path, version: m.SourceVersion, pages: list[dict[str, Any]]) -> str | None:
+    """Read the pages that are pictures, a few at a time. Returns what a person should know, or None."""
+    scanned = [i for i, p in enumerate(pages) if p.get("scanned")]
+    if not scanned:
+        return None
+    problem, missed = "", max(0, len(scanned) - OCR_PAGES)
+    for start in range(0, min(len(scanned), OCR_PAGES), OCR_AT_ONCE):
+        part = scanned[start : start + OCR_AT_ONCE]
+        try:
+            for i, read in zip(part, runner.recognise(path, version.mime, [pages[i]["page"] for i in part]), strict=True):
+                pages[i] = read
+        except ConversionError as exc:
+            problem, missed = str(exc), missed + len(part)
+        heartbeat(db, row)
+    if missed == len(pages):
+        raise ConversionError(problem or "No page could be read")
+    poor = [p["page"] for p in pages if (q := (p.get("layout") or {}).get("quality")) is not None and q < POOR]
+    notes = [f"{missed} scanned page(s) could not be read. {problem}".strip()] if missed else []
+    if poor:
+        notes.append(f"The text of page {', '.join(map(str, poor[:20]))} was hard to recognise. Check it against the original")
+    return " ".join(notes) or None
+
+
+def _depth(db: Session, version: m.SourceVersion) -> int:
+    depth, at = 0, version.derived_from_id
+    while at and depth <= DEPTH:
+        depth, at = depth + 1, db.scalar(select(m.SourceVersion.derived_from_id).where(m.SourceVersion.id == at))
+    return depth
+
+
+def inside_key(source_id: uuid.UUID, name: str = "") -> str:
+    return f"inside:{source_id}:" + (hashlib.sha256(name.encode()).hexdigest() if name else "")
+
+
+def _unpack(db: Session, path: Path, version: m.SourceVersion, source: m.Source) -> str | None:
+    """File what is inside a message or a ZIP as sources of their own, each with its own scan. Returns what was left out."""
+    if version.mime not in HOLDERS or source.provider == "gmail":  # Mail synchronisation files its attachments itself.
+        return None
+    if _depth(db, version) >= DEPTH:
+        return f"Files are nested more than {DEPTH} deep, so the innermost ones were not opened"
+    try:
+        packed = runner.unpack(path, version.mime)
+    except ConversionError as exc:
+        return f"The files inside were not read: {exc}"
+    left, seen = [], set()
+    matters = db.scalars(select(m.Matter).join(m.MatterSource, m.MatterSource.matter_id == m.Matter.id).where(m.MatterSource.source_id == source.id)).all()
+    with zipfile.ZipFile(io.BytesIO(packed)) as z:
+        for item in json.loads(z.read("index.json")):
+            name = item["name"]
+            if "part" not in item:
+                left.append(f"{safe_name(name)} ({item['skipped']})")
+                continue
+            data, key = z.read(item["part"]), inside_key(source.id, name)
+            try:
+                child = db.scalar(select(m.Source).where(m.Source.provider == "upload", m.Source.external_id == key))
+                if child is not None and child.state == "purged":
+                    continue
+                with db.begin_nested():
+                    if child is None:
+                        child, _ = add_source(db, bytes_io(data), name, provider="upload", external_id=key, kind="attachment", client_id=source.client_id, matter_id=source.matter_id,
+                                              access_scope=source.access_scope, path=f"{source.path or source.title}/{name}"[:1000], derived_from=version.id)  # fmt: skip
+                        for matter in matters:
+                            link_matter(db, child, matter)
+                    else:
+                        add_version(db, child, bytes_io(data), name, derived_from=version.id)
+                        child.state = "active"
+                seen.add(child.id)
+            except ApiError as exc:
+                if exc.status != 422:
+                    raise
+                left.append(f"{safe_name(name)} ({exc.message.rstrip('.')})")
+    for gone in db.scalars(select(m.Source).where(m.Source.external_id.like(inside_key(source.id) + "%"), m.Source.state == "active", m.Source.id.not_in(seen or {uuid.uuid4()}))):
+        gone.state = "deleted_at_origin"  # The newer version of the file no longer holds it.
+    return f"Not read: {'; '.join(left)}" if left else None
 
 
 @job("ingest.process", "ingestion")
@@ -211,17 +310,32 @@ def process(db: Session, row: m.Job) -> dict[str, Any]:
             if version.scan_status == "infected":
                 version.extraction_status, version.extraction_error = "failed", "Malware was found. The file is quarantined"
                 return {"scan": "infected"}
+        source = db.get(m.Source, version.source_id)
+        assert source is not None
         if version.extraction_status == "not_applicable":
+            _filed(db, version)
             return {"scan": version.scan_status}
         try:
-            count = store_chunks(db, version, runner.extract(path, version.mime))
+            db.commit()  # The scan result stands, and no connection is held while programs run.
+            pages = runner.extract(path, version.mime)
+            notes = [_recognise(db, row, path, version, pages), _unpack(db, path, version, source)]
+            count = store_chunks(db, version, pages)
+            version.extraction_error = " ".join(n for n in notes if n)[:500] or None
+            _filed(db, version)
         except ConversionError as exc:
             version.extraction_status, version.extraction_error = "failed", str(exc)[:500]
+            _filed(db, version)
             return {"extraction": "failed"}
         emit(db, "source", {"id": str(version.source_id), "extraction": "done"}, version.client_id)
         return {"chunks": count}
     finally:
         path.unlink(missing_ok=True)
+
+
+def _filed(db: Session, version: m.SourceVersion) -> None:
+    """Tell the cases that use this source that a version of it can be read, or cannot."""
+    for matter_id in db.scalars(select(m.MatterSource.matter_id).where(m.MatterSource.source_id == version.source_id)).all():
+        enqueue(db, "case.filed", {"version_id": str(version.id), "matter_id": str(matter_id)}, client_id=version.client_id, matter_id=matter_id)
 
 
 @job("ingest.embed", "gpu")

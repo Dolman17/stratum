@@ -40,6 +40,8 @@ def _edit(ctx: Ctx, x: m.Meeting, changes: dict[str, Any]) -> None:
         raise invalid("Record how participants were told and who agreed", permission_note="Required")
     if "matter_id" in changes and ctx.db.scalar(select(m.Recording.id).where(m.Recording.meeting_id == x.id).limit(1)):
         raise conflict("has_recordings", "Recordings are already filed with this meeting, so its matter cannot change")
+    if "matter_id" in changes and changes["matter_id"] != x.matter_id and ctx.db.scalar(select(m.ScriptVersion.id).where(m.ScriptVersion.meeting_id == x.id).limit(1)):
+        raise conflict("has_script", "A hearing script was already made from this case's documents, so its matter cannot change")
     start, end = changes.get("starts_at", x.starts_at), changes.get("ends_at", x.ends_at)
     if end and end <= start:
         raise invalid("The meeting ends before it starts", ends_at="Before the start")
@@ -352,7 +354,7 @@ def transcript(id: uuid.UUID, ctx: Context):
         for s in ctx.db.scalars(select(m.TranscriptSegment).where(m.TranscriptSegment.transcript_id == id).order_by(m.TranscriptSegment.ordinal))
     ]
     out.evidence_version_id = ctx.db.scalar(
-        select(m.SourceVersion.id).join(m.Source, m.Source.id == m.SourceVersion.source_id).where(m.Source.external_id == f"transcript:{row.meeting_id}", m.SourceVersion.filename == f"transcript-v{row.number}.txt")
+        select(m.SourceVersion.id).join(m.Source, m.Source.id == m.SourceVersion.source_id).where(m.Source.external_id.startswith(f"transcript:{row.meeting_id}"), m.SourceVersion.filename == f"transcript-v{row.number}.txt")
     )
     return out
 
@@ -441,7 +443,7 @@ def analyse(id: uuid.UUID, body: AnalyseIn, ctx: Context):
             raise invalid("Link the meeting to a matter first", matter_id="Required")
         ids = ctx.db.scalars(select(m.MatterSource.source_id).where(m.MatterSource.matter_id == meeting.matter_id)).all()
     else:
-        ids = ctx.db.scalars(select(m.Source.id).where(m.Source.external_id == f"transcript:{id}")).all()
+        ids = ctx.db.scalars(select(m.Source.id).where(m.Source.external_id.startswith(f"transcript:{id}"))).all()
         if not ids:
             raise conflict("no_transcript", "Import or create a transcript first")
     for sid in ids:

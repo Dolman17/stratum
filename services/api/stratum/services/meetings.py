@@ -19,7 +19,7 @@ from ..converter.core import DOCX, ConversionError, decode
 from ..errors import ApiError, conflict, invalid
 from ..events import emit
 from ..jobs import Permanent, enqueue, heartbeat, job
-from . import ingestion, transcribe, transcripts
+from . import hearing_records, ingestion, transcribe, transcript_intake, transcripts
 
 CHECKLISTS: dict[str, list[str]] = {
     "investigation_interview": [
@@ -163,7 +163,7 @@ def label_of(speaker: m.Speaker | None) -> str:
     return speaker.display_name if speaker.confirmed and speaker.display_name else f"{speaker.label} (unconfirmed)"
 
 
-def publish_as_source(db: Session, meeting: m.Meeting, version: m.TranscriptVersion) -> m.SourceVersion:
+def publish_as_source(db: Session, meeting: m.Meeting, version: m.TranscriptVersion, part: int = 1) -> m.SourceVersion:
     """Index a transcript version so evidence links can cite its time and words."""
     names = {s.id: label_of(s) for s in db.scalars(select(m.Speaker).where(m.Speaker.meeting_id == meeting.id))}
     segments = db.scalars(select(m.TranscriptSegment).where(m.TranscriptSegment.transcript_id == version.id).order_by(m.TranscriptSegment.ordinal)).all()
@@ -177,10 +177,10 @@ def publish_as_source(db: Session, meeting: m.Meeting, version: m.TranscriptVers
             pages[-1]["end_ms"] = s.end_ms
         else:
             pages.append({"page": None, "text": line, "start_ms": s.start_ms, "end_ms": s.end_ms})
-    external = f"transcript:{meeting.id}"
+    external = f"transcript:{meeting.id}" + (f":{part}" if part > 1 else "")
     source = db.scalar(select(m.Source).where(m.Source.provider == "generated", m.Source.external_id == external))
     if source is None:
-        source = m.Source(provider="generated", external_id=external, title=f"Transcript: {meeting.title}"[:500], kind="transcript", client_id=meeting.client_id,
+        source = m.Source(provider="generated", external_id=external, title=f"Transcript{f', part {part}' if part > 1 else ''}: {meeting.title}"[:500], kind="transcript", client_id=meeting.client_id,
                           matter_id=meeting.matter_id, access_scope="matter" if meeting.matter_id else "client")  # fmt: skip
         db.add(source)
         db.flush()
@@ -190,6 +190,7 @@ def publish_as_source(db: Session, meeting: m.Meeting, version: m.TranscriptVers
     stored, created = ingestion.add_version(db, source, ingestion.bytes_io(body), f"transcript-v{version.number}.txt", mime="text/plain", trusted=True, process=False, derived_from=version.source_version_id)
     if created:
         ingestion.store_chunks(db, stored, pages)
+    hearing_records.arrived(db, meeting, version)
     return stored
 
 
@@ -198,12 +199,8 @@ def clock(ms: int) -> str:
     return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
-def import_transcript(db: Session, meeting: m.Meeting, filename: str, data: bytes, origin: str = "import", external_id: str | None = None) -> m.TranscriptVersion | None:
-    """Import a transcript file once. Importing the same file again returns None."""
-    digest = hashlib.sha256(data).hexdigest()
-    external = external_id or f"transcript-file:{meeting.id}:{digest}"
-    if db.scalar(select(m.Source.id).where(m.Source.external_id == external)):
-        return None
+def read_file(filename: str, data: bytes) -> tuple[list[dict[str, Any]], str]:
+    """The segments of a transcript file, and its text."""
     mime = ingestion.detect(filename, data[:4096])
     if mime == DOCX:
         with tempfile.NamedTemporaryFile(dir=storage.temp_dir(), suffix=".docx") as fh:
@@ -217,13 +214,27 @@ def import_transcript(db: Session, meeting: m.Meeting, filename: str, data: byte
         text = decode(data)
     else:
         raise invalid("Import a VTT, SRT, TXT or DOCX transcript", file="Not a transcript")
-    segments = transcripts.parse(filename, text)
+    return transcripts.parse(filename, text), text
+
+
+def import_transcript(db: Session, meeting: m.Meeting, filename: str, data: bytes, origin: str = "import", external_id: str | None = None) -> m.TranscriptVersion | None:
+    """Import a transcript file once. Importing the same file again returns None."""
+    digest = hashlib.sha256(data).hexdigest()
+    external = external_id or f"transcript-file:{meeting.id}:{digest}"
+    if db.scalar(select(m.Source.id).where(m.Source.external_id == external)):
+        return None
+    segments, text = read_file(filename, data)
+    if transcript_intake.GENERATED.lower() in text.lower():
+        raise invalid("This is a hearing record that Stratum made, not a transcript", file="Not a transcript")
+    if meeting.matter_id and (same := transcript_intake.same_talk(db, meeting.matter_id, transcript_intake.words_hash(segments), segments)) and same.meeting_id == meeting.id:
+        return None
     _, original = ingestion.add_source(
         db, ingestion.bytes_io(data), filename, provider="microsoft" if origin == "microsoft" else "upload", external_id=external, kind="transcript",
         title=f"Original transcript: {filename}"[:500], client_id=meeting.client_id, matter_id=meeting.matter_id, access_scope="matter" if meeting.matter_id else "client",
     )  # fmt: skip
     version = save_transcript(db, meeting, segments, origin=origin, source_version_id=original.id, is_verbatim=True, note=f"Imported from {filename}"[:300])
     meeting.transcript_state = "available"
+    transcript_intake.note(db, meeting, version, digest, segments, filename)
     publish_as_source(db, meeting, version)
     emit(db, "meeting", {"id": str(meeting.id), "transcript": "available"}, meeting.client_id, meeting.matter_id)
     return version
@@ -234,7 +245,8 @@ def correct(ctx: Ctx, base: m.TranscriptVersion, edits: list[dict[str, Any]], no
     db = ctx.db
     meeting = ctx.get(m.Meeting, base.meeting_id)
     latest = db.scalar(select(func.max(m.TranscriptVersion.number)).where(m.TranscriptVersion.meeting_id == meeting.id))
-    if base.number != latest:
+    parts = transcript_intake.current(db, meeting.id)
+    if base.number != latest and not (len(parts) > 1 and base.id in {t.id for t in parts}):
         raise conflict("newer_version", "A newer transcript version exists. Correct that one")
     changes = {e["ordinal"]: e for e in edits}
     rows = db.scalars(select(m.TranscriptSegment).where(m.TranscriptSegment.transcript_id == base.id).order_by(m.TranscriptSegment.ordinal)).all()
@@ -250,7 +262,7 @@ def correct(ctx: Ctx, base: m.TranscriptVersion, edits: list[dict[str, Any]], no
         out.append({"start_ms": r.start_ms, "end_ms": r.end_ms, "speaker_id": sid, "text": e.get("text") or r.text, "confidence": None if "text" in e else r.confidence, "flag": e.get("flag", r.flag)})
     version = save_transcript(db, meeting, out, origin="correction", parent_id=base.id, recording_id=base.recording_id, source_version_id=base.source_version_id,
                               is_verbatim=base.is_verbatim, model=base.model, language=base.language, note=note, author_id=ctx.user.id)  # fmt: skip
-    publish_as_source(db, meeting, version)
+    publish_as_source(db, meeting, version, transcript_intake.part_of(db, version))
     return version
 
 
