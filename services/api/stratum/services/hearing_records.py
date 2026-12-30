@@ -491,7 +491,7 @@ def edit(ctx: Ctx, head: m.HearingRecord, base: int, question: dict[str, Any] | 
             raise invalid("Choose the lines of the transcript that show this", asked="Required")
         if status == "no_match":
             asked, answer = [], []
-        if (status, asked, answer) != (q["status"], q["asked"], q["answer"]):
+        if question.get("status") or (asked, answer) != (q["asked"], q["answer"]):  # Agreeing with what was found is a review as well.
             q.update(status=status, asked=asked, answer=answer, basis="you", reason=None)
         if "note" in question:
             q["note"] = question["note"]
@@ -560,7 +560,9 @@ def as_text(db: Session, meeting: m.Meeting, version: m.HearingRecordVersion, in
             section = q["section"]
             out += [section, ""]
         out += [f"Question: {q['text']}", f"Status: {words[q['status']]}", *lines(q["asked"]), *lines(q["answer"]), ""]
-    rest = [e for e in version.content["timeline"] if (e["id"] in include if include is not None else e["block_id"] is None)]
+    shown = {r for q in version.content["questions"] for r in [*q["asked"], *q["answer"]]}
+    # A full copy leaves nothing out: what is not under a question above follows here in the order it was said.
+    rest = [e for e in version.content["timeline"] if (e["id"] in include if include is not None else {*e["question"], *e["answer"]} - shown)]
     if rest:
         out += ["Also said", ""]
         for e in rest:

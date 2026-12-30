@@ -436,15 +436,24 @@ def suggest(db: Session, meeting: m.Meeting, current: m.ScriptVersion, fresh: di
             bad = [used[uuid.UUID(x)] for x in b.get("citations", []) if uuid.UUID(x) in used and state[uuid.UUID(x)] != "current"]
             if not bad or b.get("basis") == "yours":
                 continue
-            c = bad[0]
-            d = newest.get(home[c.source_version_id])
-            again = citations.issue(db, meeting.matter_id, d.doc, d.source, d.version, c.quote) if d and d.source and d.version and state[c.id] == "superseded" else None
-            if again is not None:
-                swap = [str(again.id) if x == str(c.id) else x for x in b["citations"]]
-                add("revise", s["id"], b["id"], b, {**b, "text": b["text"].replace(_says(c), _says(again)), "citations": swap}, f"{c.reference} has a newer version, which holds the same words")
+            swaps: dict[str, m.Citation] = {}
+            lost: m.Citation | None = None
+            for c in bad:
+                d = newest.get(home[c.source_version_id]) if state[c.id] == "superseded" else None
+                again = citations.issue(db, meeting.matter_id, d.doc, d.source, d.version, c.quote) if d and d.source and d.version else None
+                if again is None:
+                    lost = c
+                    break
+                swaps[str(c.id)] = again
+            if lost is None:
+                text = b["text"]
+                for c in bad:
+                    text = text.replace(_says(c), _says(swaps[str(c.id)]))
+                names = ", ".join(sorted({c.reference for c in bad}))
+                add("revise", s["id"], b["id"], b, {**b, "text": text, "citations": [str(swaps[x].id) if x in swaps else x for x in b["citations"]]}, f"{names} has a newer version, which holds the same words")
             else:
-                why = {"superseded": "a newer version, which no longer holds these words", "removed": "been removed from the folder", "excluded": "been left out of the case"}.get(state[c.id], "become unavailable to this case")
-                add("remove", s["id"], b["id"], b, {}, f"{c.reference} has {why}")
+                why = {"superseded": "a newer version, which no longer holds these words", "removed": "been removed from the folder", "excluded": "been left out of the case"}.get(state[lost.id], "become unavailable to this case")
+                add("remove", s["id"], b["id"], b, {}, f"{lost.reference} has {why}")
     for s in fresh["sections"]:
         if s["kind"] != "issue" and s["id"] != "mitigation":
             continue

@@ -206,6 +206,7 @@ class FakeOllama:
         self.models = ["qwen2.5:7b", "bge-m3"]
         self.loaded: list[str] = []
         self.pull: list[dict[str, Any]] = []
+        self.respond: Any = None  # A function from the request to the answer, for work whose number of questions is not known.
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -229,7 +230,7 @@ class FakeOllama:
                 if self.path == "/api/embed":
                     return self._send(200, {"embeddings": [[float((hash(w) % 7) + 1)] + [0.1] * 1023 for w in body["input"]]})
                 if self.path == "/api/chat":
-                    reply = outer.replies.pop(0) if outer.replies else answer()
+                    reply = outer.replies.pop(0) if outer.replies else outer.respond(body) if outer.respond else answer()
                     if isinstance(reply, tuple):
                         return self._send(*reply)
                     text = reply if isinstance(reply, str) else json.dumps(reply)

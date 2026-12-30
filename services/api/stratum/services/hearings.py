@@ -173,7 +173,7 @@ def start_due(db: Session, now: datetime) -> int:
     """Called every few seconds by the scheduler, which runs whether or not anyone has Stratum open."""
     s, since = hearing_settings.load(db), hearing_settings.started(db, now)
     M, P = m.Meeting, m.HearingPlan
-    new = db.scalars(select(M).outerjoin(P, P.meeting_id == M.id).where(P.id.is_(None), M.meeting_type.in_(tuple(CHAIRS)), M.status.in_(("planned", "prepared")), M.archived_at.is_(None), M.created_at >= since, M.starts_at > now, M.starts_at < now + AHEAD))
+    new = db.scalars(select(M).outerjoin(P, P.meeting_id == M.id).where(P.id.is_(None), M.meeting_type.in_(tuple(CHAIRS)), M.status.in_(("planned", "prepared")), M.archived_at.is_(None), M.created_at >= since, M.created_at < M.starts_at, M.starts_at > now - timedelta(days=1), M.starts_at < now + AHEAD))
     for fresh in new.all():
         adopt(db, fresh)
     started = 0
@@ -291,7 +291,7 @@ def _waiting(db: Session, matter_id: uuid.UUID, s: hearing_settings.HearingSetti
     if n:
         out.append(f"{n} files are still being fetched from Dropbox")
     docs = register.eligible(db, matter_id)
-    pending = sum(1 for d in register.documents(db, matter_id) if d.version and d.source and not d.why_not() and d.version.extraction_status in ("pending", "processing"))
+    pending = sum(1 for d in register.documents(db, matter_id) if d.version and d.why_not() in ("not read", "not scanned") and d.version.scan_status != "infected" and d.version.extraction_status in ("pending", "processing"))
     if pending:
         out.append(f"{pending} files are still being read")
     if s.analyse_documents and s.use_local_ai:
@@ -329,10 +329,12 @@ def prepare(db: Session, row: m.Job) -> dict[str, Any]:
         run.links = {str(x.id): {"path": x.path, "last_success_at": x.last_success_at.isoformat() if x.last_success_at else None, "error": x.last_error, "state": x.state, "fresh": bool(x.last_success_at and x.last_success_at >= run.created_at)} for x in (register.links_of(db, run.matter_id) if run.matter_id else [])}
         times = [x.last_success_at for x in (register.links_of(db, run.matter_id) if run.matter_id else []) if x.last_success_at]
         run.synced_at = min(times) if times else None
-        if run.matter_id and s.analyse_documents and s.use_local_ai:
-            analysis.plan_all(db, run.matter_id, "interactive")
         run.status = "reading"
     if run.status == "reading":
+        if run.matter_id:
+            register.refresh(db, run.matter_id)
+            if s.analyse_documents and s.use_local_ai:
+                analysis.plan_all(db, run.matter_id, "interactive")  # Each version is only read once, however often this asks.
         waiting = _waiting(db, run.matter_id, s) if run.matter_id else []
         if waiting and local.ready(db) is not None:  # Nothing to gain from waiting for a model that is not there.
             waiting = [x for x in waiting if "analysed" not in x]
@@ -381,7 +383,7 @@ def _stale(db: Session, run: m.PreparationRun, meeting: m.Meeting) -> str | None
 @job("hearing.write", "gpu")
 def write(db: Session, row: m.Job) -> dict[str, Any]:
     run = db.get(m.PreparationRun, uuid.UUID(row.payload["run_id"]))
-    if run is None or run.status in ("cancelled", "failed", "ready"):
+    if run is None or run.status not in ("writing", "incomplete"):
         return {"skipped": run.status if run else "missing"}
     try:
         return write_script(db, row, run, local.choose(db), None)
@@ -403,11 +405,12 @@ def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: m.AiMode
     content = b.build(model)
     if plan.continues_id:
         content["sections"].insert(0, _recap(db, plan.continues_id))
+    used, papers, by_hand = {d.version.id for d in docs if d.version}, scripts.manifest(docs), sum(1 for d in docs if d.doc.item_id is None)
     db.flush()
+    db.expire_all()  # What was read before the work began may have changed since.
     # --- Publish. From here on, nothing slow happens. ---
     db.scalar(select(m.HearingPlan).where(m.HearingPlan.id == plan.id).with_for_update().execution_options(populate_existing=True))
     run = db.scalar(select(m.PreparationRun).where(m.PreparationRun.id == run_id).with_for_update().execution_options(populate_existing=True))  # type: ignore[assignment]
-    db.refresh(meeting)
     if run.status == "cancelled" or (run.status in ("ready", "incomplete") and not (model is not None and run.provenance.get("without_model"))):
         db.rollback()
         return {"skipped": "already published or cancelled"}
@@ -417,13 +420,13 @@ def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: m.AiMode
         run.status, run.error, run.finished_at = "cancelled", stale, m.now()
         return {"cancelled": stale}
     now_docs = register.eligible(db, matter.id) if matter else []
-    if {d.version.id for d in docs if d.version} - {d.version.id for d in now_docs if d.version}:
+    if used - {d.version.id for d in now_docs if d.version}:
         db.rollback()  # Something it rests on was withdrawn or replaced. Nothing of it is kept.
         raise Defer("The documents changed while the script was written. Writing it again", after=1)
     cover = register.coverage(db, matter.id) if matter else {"summary": "No case is linked", "complete": False}
     gaps = [*run.unresolved, *b.unresolved, *([without] if without else [])]
-    run.manifest, run.fingerprint, run.coverage = scripts.manifest(docs), mark, cover
-    run.provenance = {**b.provenance, "without_model": model is None, "manual_documents": sum(1 for d in docs if d.doc.item_id is None), "written_at": m.now().isoformat()}
+    run.manifest, run.fingerprint, run.coverage = papers, mark, cover
+    run.provenance = {**b.provenance, "without_model": model is None, "manual_documents": by_hand, "written_at": m.now().isoformat()}
     if any(not x["fresh"] for x in run.links.values()):
         gaps.append("A linked folder could not be brought up to date, so newer files may be missing")
     run.unresolved, run.finished_at, run.error = list(dict.fromkeys(gaps)), m.now(), None
