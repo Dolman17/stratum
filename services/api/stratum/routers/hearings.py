@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, Query, Response, UploadFile
@@ -23,6 +24,7 @@ from ..services import (
     analysis,
     citations,
     folders,
+    hearing_claude,
     hearing_records,
     hearing_settings,
     hearings,
@@ -629,6 +631,57 @@ def list_hearings(ctx: Context):
     return {"hearings": [_hearing(ctx, x) for x in rows], "to_confirm": hearings.candidates(ctx, now)}
 
 
+class ClaudeOffer(BaseModel):
+    """What the owner approves for one hearing when they confirm it."""
+
+    switched_on: bool
+    available: bool
+    reason: str | None
+    most: Decimal
+    sensitive: bool
+    sends: str
+
+
+class ClaudePoint(BaseModel):
+    kind: Literal["conflict", "point", "question", "gap"]
+    text: str
+    supported: bool
+    citations: list[uuid.UUID]
+
+
+class ClaudeReview(ClaudeOffer):
+    approved_at: datetime | None
+    approved_most: Decimal | None
+    approved_sensitive: bool | None
+    ended: bool
+    spent: Decimal
+    status: str | None
+    error: str | None
+    reviewed_at: datetime | None
+    model: str | None
+    held_back: int
+    left_out: int
+    suggested: int
+    summary: str | None
+    points: list[ClaudePoint]
+    warnings: list[str]
+    citations: dict[str, CitationOut]
+    sent: str | None  # The exact text that went out, for the owner.
+
+
+@router.get("/hearings/claude", response_model=ClaudeOffer, tags=["hearings"])
+def claude_offer(ctx: Context, client_id: uuid.UUID | None = None):
+    if client_id:
+        ctx.client(client_id)
+    return hearing_claude.offer(ctx, client_id)
+
+
+@router.get("/meetings/{id}/hearing/claude", response_model=ClaudeReview, tags=["hearings"])
+def claude_review(id: uuid.UUID, ctx: Context):
+    meeting = ctx.get(m.Meeting, id)
+    return hearing_claude.view(ctx, meeting, ctx.db.scalar(select(m.HearingPlan).where(m.HearingPlan.meeting_id == id)))
+
+
 @router.get("/meetings/{id}/hearing", response_model=HearingOut, tags=["hearings"])
 def get_hearing(id: uuid.UUID, ctx: Context):
     return _hearing(ctx, ctx.get(m.Meeting, id))
@@ -639,6 +692,7 @@ class HearingChange(Strict):
     chair: Literal["undecided", "me", "someone_else"] | None = None
     automation: Literal["default", "on", "off"] | None = None
     lead_minutes: int | None = Field(None, ge=30, le=4320)
+    claude: bool | None = None  # True approves Claude's review of this one hearing, on the terms of the offer. False withdraws it.
 
 
 @router.patch("/meetings/{id}/hearing", response_model=HearingOut, tags=["hearings"])
@@ -656,6 +710,10 @@ def change_hearing(id: uuid.UUID, body: HearingChange, ctx: Context, if_match: I
         plan.automation = changes["automation"]
     if "lead_minutes" in changes:
         plan.lead_minutes = changes["lead_minutes"]
+    if changes.get("claude") is False or plan.chair != "me":
+        hearing_claude.withdraw(ctx, plan)
+    elif changes.get("claude"):
+        hearing_claude.approve(ctx, plan, meeting)
     hearings.settle(ctx.db, plan, meeting, m.now(), hearing_settings.load(ctx.db))
     ctx.audit("hearing.changed", meeting, details={"fields": sorted(changes)})
     ctx.db.commit()

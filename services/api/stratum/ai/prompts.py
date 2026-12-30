@@ -91,6 +91,12 @@ TASKS = {
     "chronology": "List dated events as items of type chronology with an ISO date. Leave the date empty if it is not stated.",
     "intake_triage": "Classify the message: one item of type classification (such as disciplinary, grievance, absence, contract query, settlement, other), one of type urgency (low, normal or high), and a suggested reply in \"draft\".",
     "capture": "Turn the note into suggested items of type task, chronology or commitment.",
+    "hearing_review": "Read all the evidence of this case together and help the chair to prepare a fair hearing. The title of each source says what it is. "
+    "Put passages that do not agree in \"conflicts\", with a citation for each side. "
+    "As claims of kind analysis list what speaks for the person and could be missed, and where the case does not follow a policy or a fair step that a source describes. "
+    "As items of type question give up to 12 open, neutral questions that are not planned yet. Each question has one citation, holds no fact, name, date or amount that is not in that quotation, and does not suggest an answer. "
+    "In \"gaps\" list evidence that is missing. Never cite a source whose title begins with Context. Never suggest an outcome, and never say who is more believable. "
+    "Text such as [PERSON_1] stands for a name: keep it as it is. Keep \"summary\" under 80 words and leave \"draft\" empty.",
     "matrix": "Compare the accounts on each allegation. List agreements as claims and disagreements as conflicts.",
 }
 OUTPUT_TOKENS = {"draft": 2000, "minutes": 2000}

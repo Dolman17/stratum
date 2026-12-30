@@ -10,6 +10,7 @@ const ACTIONS: Record<string, { ask: string; go: string; done: string }> = {
   "ai.disclose": { ask: "Send this text to an outside AI provider", go: "Send to provider", done: "Sent to the provider" }, "retention.purge": { ask: "Permanently remove these records", go: "Remove now", done: "Records removed" },
   "calendar.write": { ask: "Change your calendar", go: "Change it now", done: "Calendar change queued" },
   "calendar.sync": { ask: "Keep two calendars in step", go: "Start", done: "Synchronisation started" }, "calendar.remove_copies": { ask: "Delete these calendar copies", go: "Delete the copies now", done: "The copies are being deleted" },
+  "hearing.claude": { ask: "Claude's review of one hearing", go: "", done: "" },
   "record.erase": { ask: "Permanently remove this record", go: "Remove now", done: "Permanently removed" },
 };
 export const actionName = (a: string) => ACTIONS[a]?.ask ?? label(a.replace(".", " "));
@@ -38,7 +39,8 @@ export function ApprovalCard({ approval: a, close, onDone }: { approval: S["Appr
           <Act kind="danger" run={() => post("/approvals/{id}/decide", { id: a.id }, { approve: false, payload_hash: a.payload_hash }).then(close)} done="Rejected">Reject</Act>
         </div>
       ) : <p className="mt-3">The owner decides this request.</p>)}
-      {a.status === "approved" && owner && <Act kind="primary" className="mt-4" run={() => post("/approvals/{id}/execute", { id: a.id }).then(close)} done={words?.done}>{words?.go ?? "Continue"}</Act>}
+      {a.status === "approved" && a.action === "hearing.claude" && <p className="mt-3 text-muted">Given with the hearing, and used when its script is prepared. You can withdraw it on the meeting, under Prepare.</p>}
+      {a.status === "approved" && a.action !== "hearing.claude" && owner && <Act kind="primary" className="mt-4" run={() => post("/approvals/{id}/execute", { id: a.id }).then(close)} done={words?.done}>{words?.go ?? "Continue"}</Act>}
     </article>
   );
 }

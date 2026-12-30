@@ -3027,6 +3027,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hearings/claude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Claude Offer */
+        get: operations["claude_offer_api_v1_hearings_claude_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/intake": {
         parameters: {
             query?: never;
@@ -4091,6 +4108,23 @@ export interface paths {
          * @description Start, adjourn, resume or finish. This never starts a recording.
          */
         post: operations["hearing_action_api_v1_meetings__id__hearing_action_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{id}/hearing/claude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Claude Review */
+        get: operations["claude_review_api_v1_meetings__id__hearing_claude_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8723,6 +8757,89 @@ export interface components {
             /** Where */
             where: string;
         };
+        /**
+         * ClaudeOffer
+         * @description What the owner approves for one hearing when they confirm it.
+         */
+        ClaudeOffer: {
+            /** Available */
+            available: boolean;
+            /** Most */
+            most: string;
+            /** Reason */
+            reason: string | null;
+            /** Sends */
+            sends: string;
+            /** Sensitive */
+            sensitive: boolean;
+            /** Switched On */
+            switched_on: boolean;
+        };
+        /** ClaudePoint */
+        ClaudePoint: {
+            /** Citations */
+            citations: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "conflict" | "point" | "question" | "gap";
+            /** Supported */
+            supported: boolean;
+            /** Text */
+            text: string;
+        };
+        /** ClaudeReview */
+        ClaudeReview: {
+            /** Approved At */
+            approved_at: string | null;
+            /** Approved Most */
+            approved_most: string | null;
+            /** Approved Sensitive */
+            approved_sensitive: boolean | null;
+            /** Available */
+            available: boolean;
+            /** Citations */
+            citations: {
+                [key: string]: components["schemas"]["CitationOut"];
+            };
+            /** Ended */
+            ended: boolean;
+            /** Error */
+            error: string | null;
+            /** Held Back */
+            held_back: number;
+            /** Left Out */
+            left_out: number;
+            /** Model */
+            model: string | null;
+            /** Most */
+            most: string;
+            /** Points */
+            points: components["schemas"]["ClaudePoint"][];
+            /** Reason */
+            reason: string | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Sends */
+            sends: string;
+            /** Sensitive */
+            sensitive: boolean;
+            /** Sent */
+            sent: string | null;
+            /** Spent */
+            spent: string;
+            /** Status */
+            status: string | null;
+            /** Suggested */
+            suggested: number;
+            /** Summary */
+            summary: string | null;
+            /** Switched On */
+            switched_on: boolean;
+            /** Warnings */
+            warnings: string[];
+        };
         /** ClientCreate */
         ClientCreate: {
             /** Commercial Scope */
@@ -11227,6 +11344,8 @@ export interface components {
             automation?: ("default" | "on" | "off") | null;
             /** Chair */
             chair?: ("undecided" | "me" | "someone_else") | null;
+            /** Claude */
+            claude?: boolean | null;
             /** Hearing Type */
             hearing_type?: ("disciplinary" | "grievance" | "appeal" | "investigation" | "witness" | "capability" | "sickness" | "probation" | "redundancy" | "general") | null;
             /** Lead Minutes */
@@ -11300,6 +11419,21 @@ export interface components {
              */
             analyse_documents: boolean;
             /**
+             * Claude Health
+             * @default false
+             */
+            claude_health: boolean;
+            /**
+             * Claude Max Cost
+             * @default 0.25
+             */
+            claude_max_cost: number | string;
+            /**
+             * Claude Review
+             * @default false
+             */
+            claude_review: boolean;
+            /**
              * Detailed Record
              * @default true
              */
@@ -11369,6 +11503,21 @@ export interface components {
              * @default true
              */
             analyse_documents: boolean;
+            /**
+             * Claude Health
+             * @default false
+             */
+            claude_health: boolean;
+            /**
+             * Claude Max Cost
+             * @default 0.25
+             */
+            claude_max_cost: string;
+            /**
+             * Claude Review
+             * @default false
+             */
+            claude_review: boolean;
             /**
              * Detailed Record
              * @default true
@@ -35347,6 +35496,91 @@ export interface operations {
             };
         };
     };
+    claude_offer_api_v1_hearings_claude_get: {
+        parameters: {
+            query?: {
+                client_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaudeOffer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_intake: {
         parameters: {
             query?: {
@@ -42032,6 +42266,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HearingOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    claude_review_api_v1_meetings__id__hearing_claude_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaudeReview"];
                 };
             };
             /** @description Unauthorized */

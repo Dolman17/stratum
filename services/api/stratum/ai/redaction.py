@@ -46,8 +46,27 @@ def known_names(db: Session, client_id: uuid.UUID | None) -> list[tuple[str, str
     return [(n.strip(), kind) for n, kind in names if len(n.strip()) > 1]
 
 
+TITLED = re.compile(r"\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof)\.?\s+(?:[A-Z][\w'’-]*\.?\s*){0,2}[A-Z][\w'’-]+")
+PROPER = re.compile(r"\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z'’-]{2,})+\b")
+ROLE_WORDS = {
+    "a", "an", "the", "hr", "human", "resources", "manager", "managers", "director", "employee", "employer", "witness", "chair", "chairs",
+    "supervisor", "officer", "controller", "company", "colleague", "colleagues", "investigator", "representative", "union", "head", "team", "leader",
+    "lead", "staff", "panel", "appellant", "claimant", "complainant", "operator", "assistant", "adviser", "advisor", "stock", "warehouse", "site",
+    "department", "author", "unknown", "customer", "client", "driver", "line", "senior", "deputy",
+}  # fmt: skip
+
+
+def names_in(who: str) -> str | None:
+    """The part of "who said it" that is a name. A role such as "the stock controller" is not one."""
+    words = [w.strip(".,;:()") for w in who.split()]
+    kept = [w for w in words if w[:1].isupper() and w.lower() not in ROLE_WORDS]
+    return " ".join(kept) if any(len(w) > 2 for w in kept) else None
+
+
 class Redactor:
-    def __init__(self, names: list[tuple[str, str]]):
+    def __init__(self, names: list[tuple[str, str]], strict: bool = False):
+        """With ``strict``, everything that merely looks like a name goes too, because nobody will look before it is sent."""
+        self.strict = strict
         self.map: dict[str, str] = {}
         self.tokens: dict[str, str] = {}
         self.counts: dict[str, int] = {}
@@ -77,7 +96,16 @@ class Redactor:
                 return self.token(k, f)
 
             text = pattern.sub(swap, text)
+        if self.strict:
+            text = TITLED.sub(lambda x: self.token("PERSON", x.group(0)), text)
+            text = PROPER.sub(self._likely, text)
         return text
+
+    def _likely(self, x: re.Match[str]) -> str:
+        words = x.group(0).split()
+        lead = next((i for i, w in enumerate(words) if w not in COMMON), len(words))
+        rest = " ".join(words[lead:])
+        return x.group(0) if len(words) - lead < 2 else " ".join([*words[:lead], self.token("NAME", rest)])
 
 
 def restore(text: str, mapping: dict[str, str]) -> str:

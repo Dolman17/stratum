@@ -130,6 +130,30 @@ def use_pretend_dropbox() -> None:
     base._transport = httpx.MockTransport(forward)
 
 
+def use_pretend_claude() -> None:
+    """Answers with quotations from the text that Stratum prepared. Nothing goes to Anthropic."""
+    import re
+
+    from pydantic import SecretStr
+    from stratum.ai import providers
+    from stratum.config import get_settings
+
+    get_settings().anthropic_api_key = SecretStr("pretend")
+
+    def call(provider, model, system, user, limit, client=None):
+        found = [(a, t) for a, title, t in re.findall(r'<source id="(S\d+)" title="([^"]*)">\n(.*?)\n</source>', user, re.S) if not title.startswith("Context")]
+        cite = [{"ref": a, "quote": t} for a, t in found]
+        log = next((c for c in cite if "signed delivery note" in c["quote"] and "one pallet" in c["quote"]), cite[0])
+        reply = {
+            "summary": "The statement and the gate log do not agree about the number of pallets.", "draft": "", "conflicts": [{"description": "The statement says two pallets left, and the gate log says one", "citations": cite[:2]}],
+            "claims": [{"text": "The gate log speaks for the person, because it records a signed note", "kind": "analysis", "citations": [log]}, {"text": "The camera at the gate may not have been checked", "kind": "analysis", "citations": []}],
+            "items": [{"type": "question", "text": "How was this delivery recorded at the time?", "citations": [log]}], "gaps": ["There is no statement from the driver of the van"],
+        }  # fmt: skip
+        return {"text": json.dumps(reply), "input_tokens": 1200, "output_tokens": 400, "latency_ms": 5, "refused": False, "truncated": False}
+
+    providers.call = call
+
+
 # --- A signed-in chair and one case --------------------------------------------------------------------------------------
 def seed(state: str) -> None:
     from sqlalchemy import select, update
@@ -160,6 +184,7 @@ def main() -> None:
     if what == "providers":
         return providers()
     use_pretend_dropbox()
+    use_pretend_claude()
     if what == "seed":
         return seed(sys.argv[2])
     if what == "api":

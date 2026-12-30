@@ -80,6 +80,28 @@ To check it: choose a line number to correct words or a speaker, or **Change** t
 
 **Your private review** is for your own thoughts and possible follow-ups. Only you see it. It is never part of the record, the minutes, an export or an outcome draft. It is found in a request for personal data, because the law may cover it. Decide with advice what to disclose.
 
+## Claude's review (optional)
+Your own server is good at small, repeated work: reading each document, finding dates, people and quotations, and matching a transcript. Claude is better at weighing many passages together. So the work is split:
+
+| On your server, always | By Claude, when you approved it |
+|---|---|
+| Read every document and scan | Compare accounts across the case |
+| Find dates, allegations and quotations | Point out what speaks for the person and could be missed |
+| Write the first script | Suggest further questions |
+| Match the transcript | Compare the case with the policy wording, and name gaps |
+
+**To turn it on:** set up the Anthropic key, model, prices and budget in Settings, **AI and budget**. Then tick **Offer Claude's review** in Settings, **Meetings and hearings**.
+
+**You approve it when you confirm the hearing,** so it can run overnight. The screen says what this allows before you choose **Yes, I chair it**. You can also confirm without Claude, approve it later, or withdraw it. An approval covers one hearing in one case, up to the amount shown, and ends when the hearing starts. If your appointment made you the chair, nobody pressed a button, so you approve the review on the meeting yourself.
+
+**What is sent:** short quotations with what was found about each, the allegations, and the questions already planned. Never whole files or file names, and never your own words from the script. Findings are sent before you have looked at them, because you may be asleep.
+
+**What is replaced or held back:** names, email addresses, phone numbers and similar details are replaced. Passages that mention health or other sensitive matters stay on your server, unless you allow them in Settings. Both work by looking at the words, so neither is certain. A name that Stratum does not know, written alone, can slip through. The meeting shows the exact text that was prepared.
+
+**What comes back:** questions wait in the Script tab as suggested changes. Other points are shown under Prepare with their sources, and a point without a source is marked as unsupported. Anything that suggests an outcome or judges a person is left out.
+
+**The script never waits for Claude.** If the budget is used up or Anthropic cannot be reached, the script is still there and the meeting says what happened. The same evidence is not sent twice.
+
 ## Settings
 Settings, **Meetings and hearings**: automatic preparation, the lead time (6 hours), how long to wait for documents (45 minutes), suggestions, transcripts, messages, local AI, and for folders the interval (5 minutes), subfolders and what to leave out.
 
@@ -87,7 +109,7 @@ Settings, **Meetings and hearings**: automatic preparation, the lead time (6 hou
 - Reading quality depends on the local model and on the graphics card. Very long case files can take hours the first time. Unchanged documents are not read again. Link the folder well before the hearing.
 - One question to the model covers about 9,000 characters. Long documents take several. A part that could not be read is counted and named.
 - Scans are read in English only, by Tesseract. Handwriting is mostly not recognised.
-- An outside AI provider is never used here, whatever is chosen for other AI buttons.
+- Claude is only used here for the review below, and only when you approved it with the hearing. Reading documents, the first script and the record always use your own server.
 - Photos in HEIC format, password-protected files and online-only files such as Dropbox Paper are listed as not readable.
 - A file at Dropbox has the same size limit as an upload.
 

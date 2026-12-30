@@ -10,7 +10,7 @@ export function Approvals() {
   const [status, setStatus] = useState("pending");
   const q = useGet("/approvals", { status });
   return (
-    <Page title="Approvals" sub="Nothing leaves Stratum until you approve the exact content here.">
+    <Page title="Approvals" sub="Nothing leaves Stratum until you approve the exact content here. The review of a hearing by Claude is approved on the hearing itself.">
       <div className="mb-5 max-w-60"><Field def={{ name: "status", label: "Show", required: true, options: ["pending", "approved", "used", "rejected", "expired"] }} value={status} onChange={(v) => setStatus(v as string)} /></div>
       <Load q={q} empty={<Empty>{status === "pending" ? "Nothing is waiting for your approval." : "There are no requests with this status."}</Empty>}>{(rows) => <div className="flex max-w-[880px] flex-col gap-4">{rows.map((a) => <ApprovalCard key={a.id} approval={a} />)}</div>}</Load>
     </Page>
