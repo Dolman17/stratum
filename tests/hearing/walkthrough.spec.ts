@@ -186,6 +186,21 @@ test("the case, its documents, wording for the unexpected and notes are at hand 
   await shot(page, "33-panel-notes");
   await page.setViewportSize({ width: 320, height: 640 });
   for (const name of ["Case", "Evidence", "What if", "Notes", "Script"]) { await show(name).click(); await fits(page); }
+  // A large screen: everything at once, with the left third free for the call.
+  for (const [width, height, name] of [[1264, 1000, "36-panel-wide-small"], [1776, 1352, "35-panel-wide"], [2560, 1352, "37-panel-full"]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const region of ["Script", "Case", "Documents of this case", "What if", "Notes"]) await expect(page.getByRole("region", { name: region, exact: true })).toBeInViewport();
+    await expect(page.locator("[aria-current=step]")).toBeInViewport(); // The chair's place survives the change of size.
+    await page.getByRole("button", { name: /^E\d+, paragraph/ }).first().click();
+    await expect(page.getByRole("region", { name: "Evidence", exact: true }).locator("mark")).toBeInViewport();
+    await expect(page.getByRole("region", { name: "Documents of this case", exact: true })).toBeInViewport();
+    await page.getByRole("button", { name: "Covered", exact: true }).click({ trial: true }); // No message lies over the buttons.
+    await clean(page);
+    await fits(page);
+    await shot(page, name);
+    await page.keyboard.press("Escape");
+  }
+  await expect(page.locator("main a")).toHaveCount(0);
   await page.waitForTimeout(700); // The flag is saved half a second after it is set.
 });
 

@@ -115,7 +115,7 @@ function Events({ items }: { items: S["ChronologyItem"][] }) {
 
 // --- The documents -------------------------------------------------------------------------------------------------
 const KINDS = [["all", "All"], ["script", "In the script"], ["policy", "Policies"]] as const;
-export function EvidenceView({ m, file, cite, shown }: { m: Meeting; file: File; cite: Open; shown: string | null }) {
+export function EvidenceView({ m, file, cite, shown, titled }: { m: Meeting; file: File; cite: Open; shown: string | null; titled?: boolean }) {
   const [term, setTerm] = useState("");
   const [kind, setKind] = useState<(typeof KINDS)[number][0]>("all");
   const [open, setOpen] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function EvidenceView({ m, file, cite, shown }: { m: Meeting; file: File;
   const near = term.trim().toLowerCase();
   return (
     <div className="aid">
-      <h2 className="sr-only">Documents of this case</h2>
+      <h2 className={titled ? "!mb-2" : "sr-only"}>Documents of this case</h2>
       <label className="relative block"><span className="sr-only">Find a document by its number, name or kind</span><Search size={15} className="absolute left-3 top-2.5 text-muted" aria-hidden /><input className="input !pl-9" type="search" placeholder="Find E5, statement, policy" value={term} onChange={(e) => setTerm(e.target.value)} /></label>
       <div role="group" aria-label="Which documents" className="my-3 flex flex-wrap gap-1.5">{KINDS.map(([k, text]) => <Btn key={k} aria-pressed={kind === k} className={kind === k ? "!bg-[var(--select)]" : ""} onClick={() => setKind(k)}>{text}</Btn>)}</div>
       <Load q={file.register}>{(r) => {
@@ -176,8 +176,7 @@ export const WhatIf = () => (
 );
 
 // --- Notes ---------------------------------------------------------------------------------------------------------
-export function NotesView({ m, open, place, go, more }: { m: Meeting; open: boolean; place: Place | null; go: (block: string) => void; more: ReactNode }) {
-  const [text, setText] = useState("");
+export function NotesView({ m, open, place, go, more, text, setText }: { m: Meeting; open: boolean; place: Place | null; go: (block: string) => void; more: ReactNode; text: string; setText: (v: string) => void }) {
   const act = useAct();
   const back = (place?.order ?? []).filter((x) => { const k = place!.marks[x.b.id]; return k?.state === "flagged" || k?.state === "skipped" || k?.note; });
   const save = async () => {

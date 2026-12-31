@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { S } from "@/lib/api";
 import { ToastProvider } from "@/lib/data";
-import type { Hearing } from "./hearing";
+import { panelSize, type Hearing } from "./hearing";
 import { HearingPanel } from "./hearing-panel";
 
 vi.mock("@/lib/data", async (real) => ({ ...(await real<object>()), useSession: () => ({ owner: true, canWrite: true, me: { preferences: { theme: "dark" } }, refresh: async () => {} }) }));
@@ -137,4 +137,30 @@ test("a note keeps what was written elsewhere, and a flagged part can be found a
   await waitFor(() => expect(sent.find((x) => x.url === "/meetings/m")?.body).toEqual({ notes: expect.stringMatching(/^Written in the main window\n\[.*\d\d:\d\d\] Asked 2 things$/) }));
   await userEvent.click(screen.getByRole("button", { name: /^Go to this part: Welcome/ }));
   expect(current()).toHaveTextContent("Welcome.");
+});
+
+const resize = (width: number, height: number) => act(() => { Object.assign(window, { innerWidth: width, innerHeight: height }); window.dispatchEvent(new Event("resize")); });
+afterEach(() => { Object.assign(window, { innerWidth: 1024, innerHeight: 768 }); });
+
+test("a large window shows everything at once, and a half-written note survives a change of size", async () => {
+  Object.assign(window, { innerWidth: 1780, innerHeight: 1300 });
+  caseFile();
+  expect(await screen.findByText("Welcome.")).toBeVisible();
+  for (const name of ["Script", "Case", "Documents of this case", "What if", "Notes"]) expect(screen.getByRole("region", { name })).toBeVisible();
+  expect(screen.queryByRole("group", { name: "What to show" })).toBeNull();
+  await userEvent.click(await within(screen.getByRole("region", { name: "Case" })).findByRole("button", { name: "E3" }));
+  expect(await screen.findByText("I saw two pallets leave")).toBeVisible();
+  expect(screen.getByText("Welcome.")).toBeVisible();
+  await userEvent.keyboard("{Escape}5");
+  expect(screen.getByRole("region", { name: "Notes" })).toHaveFocus();
+  await userEvent.type(screen.getByLabelText("A note with the time"), "Half a note");
+  resize(460, 820);
+  await userEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+  expect(screen.getByLabelText("A note with the time")).toHaveValue("Half a note");
+});
+
+test("the panel leaves room for the call on a large screen and stays small on others", () => {
+  expect(panelSize({ availWidth: 2560, availHeight: 1392 })).toBe("width=1792,height=1392,left=768,top=0");
+  expect(panelSize({ availWidth: 1920, availHeight: 1040, availLeft: 2560 })).toBe("width=1280,height=1040,left=3200,top=0");
+  expect(panelSize({ availWidth: 1536, availHeight: 824 })).toBe("width=500,height=860");
 });

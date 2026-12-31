@@ -217,7 +217,7 @@ export function PrivatePanel() {
   const recording = capture && ["recording", "paused"].includes(capture.state) && <p role="status" className={capture.state === "recording" ? "text-bad" : "text-warn"}>{label(capture.state)}</p>;
   if (q.data && hearing.data && hearing.data.state !== "not_set_up") {
     const m = q.data;
-    return <HearingPanel m={m} h={hearing.data} open={canWrite} time={recording && <span className="flex items-center gap-1.5">{recording}<span className="tabular-nums text-muted">{clock(at())}</span></span>} more={<><AddBookmark m={m} open={canWrite} at={at} /><div className="mt-5"><Questions m={m} open={canWrite} live at={at} /><LiveTranscript m={m} /></div></>} />;
+    return <HearingPanel m={m} h={hearing.data} open={canWrite} time={recording && <span className="flex items-center gap-1.5">{recording}<span className="tabular-nums text-muted">{clock(at())}</span></span>} more={<><AddBookmark m={m} open={canWrite} at={at} /><div className="mt-5"><Questions m={m} open={canWrite} live at={at} /><LiveTranscript m={m} /><Bookmarks m={m} open={canWrite} /></div></>} />;
   }
   return (
     <main className="h-full overflow-y-auto p-4">

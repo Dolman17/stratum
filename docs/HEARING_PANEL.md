@@ -57,7 +57,11 @@ You get a message when the script is ready, or when it needs your attention.
 ## The panel
 Choose **Open private panel** in the meeting. In the Windows app the panel stays above other windows. In a browser it is a separate small window, which Windows can cover.
 
-The top shows the time now and how long ago the hearing started. That includes breaks. Below it are five views, and the script keeps its place while you look at another:
+**On a large screen** (at least 1880 wide after Windows scaling, such as most 32 inch screens) the panel opens over the right two thirds, with everything in view at once: the case, the script, the documents, wording for difficult moments and your notes. Put the Teams video in the free part on the left. A reference opens above the list of documents, and the script does not move. Make the window wider than 2000 and the notes get a column of their own.
+
+**On a smaller screen,** or when you make the window narrower than 1240, it shows one view at a time. A note that you are writing is kept when you change the size.
+
+The top shows the time now and how long ago the hearing started. That includes breaks. In the small window there are five views below it, and the script keeps its place while you look at another:
 
 | View | What it holds |
 |---|---|
@@ -70,9 +74,10 @@ The top shows the time now and how long ago the hearing started. That includes b
 - **Points in the evidence** were found by AI. Each says whether you have checked it, and one without a source is marked as unsupported.
 - Notes are kept with the meeting, in the same place as its other notes.
 - Evidence opens inside the panel. When you close it, you are back at the same place.
-- Keys, while the script has the focus: ↓ or N next, ↑ or P previous, E evidence, Esc close, C covered, S skip, F flag. The numbers 1 to 5 choose a view, wherever the focus is.
+- Keys, while the script has the focus: ↓ or N next, ↑ or P previous, E evidence, Esc close, C covered, S skip, F flag. The numbers 1 to 5 choose a view, or go to that part of a large window, wherever the focus is.
 - Notes and marks are optional. Nothing is recorded when you choose **Start**: it only keeps the time.
 - It works when the AI service is stopped, and keeps showing the open script when the connection drops. Marks made then are saved when it returns, as long as the window stays open.
+- Recording is started in the main window, because you must confirm there that people were told. Your shortcuts can pause and stop it. The panel only shows whether it is recording.
 - **Windows is asked to hide the panel from screen sharing. That is not guaranteed.** Check with a test share first. In a browser there is no hiding at all.
 
 ## The hearing record

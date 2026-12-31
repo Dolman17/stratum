@@ -26,6 +26,18 @@ for (const theme of ["dark", "light"] as const)
       expect(problems).toEqual([]);
     });
 
+test("the links in the summary of My Day stand out from the words around them", async ({ page }) => {
+  // The words must be longer than the link before the rule for links in text applies.
+  const item = (n: number) => ({ id: crypto.randomUUID(), kind: "meeting", title: `Made-up entry ${n}`, starts_at: new Date().toISOString(), due_at: new Date().toISOString() });
+  const agenda = Array.from({ length: 12 }, (_, n) => item(n));
+  await page.route(/\/api\/v1\/my-day/, async (route) => { const reply = await route.fetch(); await route.fulfill({ response: reply, json: { ...(await reply.json()), agenda, priorities: [{ ...item(99), kind: "task", overdue: true }], new_intake: 0, pending_approvals: 1 } }); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => new MutationObserver(() => { if (document.documentElement.dataset.theme !== "dark") document.documentElement.dataset.theme = "dark"; }).observe(document, { attributes: true, subtree: true, attributeFilter: ["data-theme"] }));
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "1 approval waiting for you" })).toBeVisible();
+  expect(await audit(page)).toEqual([]);
+});
+
 for (const [index, name] of [...ROUTES, ...DETAILS].entries())
   test(`every button does something: ${name}`, async ({ page }) => {
     test.setTimeout(name.includes("view=month") ? 150_000 : 50_000);  // A month has 42 days to press, and each opens another page.
