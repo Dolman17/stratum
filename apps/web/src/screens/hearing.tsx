@@ -32,7 +32,7 @@ export function OpenPanel({ id }: { id: string }) {
   const toast = useToast();
   return <Btn onClick={() => {
     if (desktop.available) return desktop.call("open_panel", { meetingId: id }).catch((e) => toast(explain(e), true));
-    if (!window.open(`/panel?meeting=${id}`, "stratum-panel", "popup,width=460,height=820")) toast("The browser blocked the panel. Allow pop-ups for Stratum, or open it from the Windows app", true);
+    if (!window.open(`/panel?meeting=${id}`, "stratum-panel", "popup,width=500,height=860")) toast("The browser blocked the panel. Allow pop-ups for Stratum, or open it from the Windows app", true);
   }}>Open private panel</Btn>;
 }
 
@@ -123,7 +123,7 @@ export function ScriptBlocks({ blocks, map, open, shown, after }: { blocks: Bloc
   return <>{blocks.map((b) => (
     <div key={b.id} className="script-block" data-type={b.type}>
       <p className="script-kind">{typeName(b.type)}{BASIS[b.basis!] && <span className={b.basis === "unverified" ? "text-warn" : ""}>. {BASIS[b.basis!]}</span>}</p>
-      <p className="whitespace-pre-wrap">{b.text} <Cites ids={b.citations ?? []} map={map} open={open} shown={shown} /></p>
+      <p className="words whitespace-pre-wrap">{b.text} <Cites ids={b.citations ?? []} map={map} open={open} shown={shown} /></p>
       {after?.(b)}
     </div>
   ))}</>;

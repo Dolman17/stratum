@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -39,4 +39,29 @@ test("the week shows the time of each thing", async () => {
   await userEvent.click(await screen.findByRole("tab", { name: "Week" }));
   expect(await screen.findByText("10:30")).toBeVisible();
   for (const x of ["All day", "Continues", "Deadline 17:00"]) expect(screen.getByText(x)).toBeVisible();
+});
+
+test("what comes next stands first, with its script and the reading panel", async () => {
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  replies["/my-day"] = { ...day, agenda: [
+    { ...event, id: "past", title: "Already over", starts_at: at(-90), ends_at: at(-30) },
+    { kind: "meeting", id: "h", title: "Hearing, J Marsh", starts_at: at(25), ends_at: at(85), all_day: false, busy: true, status: "prepared", join_url: "https://example.com/call" },
+  ] };
+  replies["/hearings"] = { hearings: [{ meeting_id: "h", title: "Hearing, J Marsh", starts_at: at(25), state: "ready", proposals: 2 }], to_confirm: [] };
+  show();
+  const next = await screen.findByRole("region", { name: "Next" });
+  expect(await within(next).findByText("Script ready")).toBeVisible();
+  expect(within(next).getByText(/^In 2[45] min, at/)).toBeVisible();
+  expect(within(next).getByRole("link", { name: "Join the call" })).toHaveAttribute("href", "https://example.com/call");
+  expect(within(next).getByRole("button", { name: "Open private panel" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "2 suggested changes" })).toHaveAttribute("href", "/meetings/h?tab=script");
+});
+
+test("priorities are grouped by when they are due", async () => {
+  const task = (id: string, due_at: string | null, overdue = false) => ({ kind: "task", id, version: 1, title: `Task ${id}`, due_at, priority: "normal", overdue });
+  replies["/my-day"] = { ...day, priorities: [task("late", "2020-01-01T09:00:00Z", true), task("now", new Date().toISOString()), task("soon", "2099-01-01T09:00:00Z"), task("open", null)] };
+  show();
+  expect(await screen.findByRole("heading", { name: "Overdue (1)" })).toBeVisible();
+  for (const x of ["Today (1)", "Coming up (1)", "Without a date (1)"]) expect(screen.getByRole("heading", { name: x })).toBeVisible();
+  expect(screen.getByText(", 1 overdue")).toBeVisible();
 });

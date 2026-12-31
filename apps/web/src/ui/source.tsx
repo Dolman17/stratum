@@ -12,8 +12,8 @@ export type Locator = { page?: number; char_start?: number; char_end?: number; s
 
 export const place = (l?: Locator | null) => (!l ? "" : l.page ? `page ${l.page}` : l.start_ms !== undefined ? `at ${clock(l.start_ms)}` : l.char_start !== undefined ? `character ${l.char_start}` : "");
 
-/** The words that a record relies on, shown in place in the exact version that it cites. */
-export function SourcePreview({ versionId, quote, locator, full }: { versionId: string; quote?: string; locator?: Locator | null; full?: boolean }) {
+/** The words that a record relies on, shown in place in the exact version that it cites. `stay` leaves out the link to another screen. */
+export function SourcePreview({ versionId, quote, locator, full, stay }: { versionId: string; quote?: string; locator?: Locator | null; full?: boolean; stay?: boolean }) {
   const meta = useGet("/source-versions/{id}", { id: versionId });
   const text = useGet("/source-versions/{id}/text", { id: versionId });
   const mark = useRef<HTMLElement>(null);
@@ -22,7 +22,7 @@ export function SourcePreview({ versionId, quote, locator, full }: { versionId: 
     <Load q={meta}>
       {(m) => (
         <div>
-          <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1"><Link to={`/sources/${m.source.id}?version=${versionId}`}>{m.source.title}</Link><span className="text-muted">version {m.version.number}{locator && place(locator) && `, ${place(locator)}`}</span></p>
+          <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">{stay ? <span className="font-medium">{m.source.title}</span> : <Link to={`/sources/${m.source.id}?version=${versionId}`}>{m.source.title}</Link>}<span className="text-muted">version {m.version.number}{locator && place(locator) && `, ${place(locator)}`}</span></p>
           <Load q={text}>
             {(t) => {
               const chunks = t.chunks as Chunk[];

@@ -57,8 +57,20 @@ You get a message when the script is ready, or when it needs your attention.
 ## The panel
 Choose **Open private panel** in the meeting. In the Windows app the panel stays above other windows. In a browser it is a separate small window, which Windows can cover.
 
+The top shows the time now and how long ago the hearing started. That includes breaks. Below it are five views, and the script keeps its place while you look at another:
+
+| View | What it holds |
+|---|---|
+| **Script** | What to say and ask. Words to read aloud are in the book typeface, prompts that only you should see are not. The bar at the bottom shows each section and how far you are |
+| **Case** | What to check first, the allegations with a way to their questions, who is involved and their **adjustments**, points in the evidence, the chronology and open deadlines |
+| **Evidence** | Every document of the case. Find one by its number, name or kind, open a passage that the script uses, or read the whole text |
+| **What if** | General wording for a break, new evidence, an objection, a dropped call and similar moments. It is the same for every hearing, is not made by AI and is not legal advice |
+| **Notes** | A note that is saved with the time, the parts that you flagged or skipped, bookmarks, your own questions and the live transcript |
+
+- **Points in the evidence** were found by AI. Each says whether you have checked it, and one without a source is marked as unsupported.
+- Notes are kept with the meeting, in the same place as its other notes.
 - Evidence opens inside the panel. When you close it, you are back at the same place.
-- Keys, while the script has the focus: ↓ or N next, ↑ or P previous, E evidence, Esc close, C covered, S skip, F flag.
+- Keys, while the script has the focus: ↓ or N next, ↑ or P previous, E evidence, Esc close, C covered, S skip, F flag. The numbers 1 to 5 choose a view, wherever the focus is.
 - Notes and marks are optional. Nothing is recorded when you choose **Start**: it only keeps the time.
 - It works when the AI service is stopped, and keeps showing the open script when the connection drops. Marks made then are saved when it returns, as long as the window stays open.
 - **Windows is asked to hide the panel from screen sharing. That is not guaranteed.** Check with a test share first. In a browser there is no hiding at all.
@@ -172,4 +184,4 @@ npm run build
 ```bash
 SHOTS=/tmp/hearing npx playwright test -c tests/hearing/playwright.config.ts
 ```
-Success is "10 passed", and 22 pictures in `/tmp/hearing`. It needs PostgreSQL and Redis on this computer, Tesseract, and the Python environment from `uv sync`. It makes its own database, `stratum_hearing`.
+Success is "13 passed", and the pictures in `/tmp/hearing`. It needs PostgreSQL and Redis on this computer, Tesseract, and the Python environment from `uv sync`. It makes its own database, `stratum_hearing`.

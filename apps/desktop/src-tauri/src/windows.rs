@@ -54,7 +54,7 @@ pub fn panel(app: &AppHandle, meeting: &str) -> Result<()> {
     }
     build(app, "panel", &format!("panel?meeting={meeting}"))
         .title("Stratum private panel")
-        .inner_size(420.0, 640.0)
+        .inner_size(480.0, 760.0)
         .min_inner_size(320.0, 320.0)
         .always_on_top(true)
         .content_protected(true)

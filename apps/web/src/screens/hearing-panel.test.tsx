@@ -96,3 +96,45 @@ test("the panel opens where the chair was, with the text size that was chosen", 
   expect(current()).toHaveTextContent("Anything else?");
   expect(document.querySelector<HTMLElement>("[style*='--script-size']")!.style.getPropertyValue("--script-size")).toBe("20px");
 });
+
+const cased = { ...meeting, matter_id: "k", client_id: "c", starts_at: "2026-12-30T10:00:00Z", notes: null } as unknown as S["MeetingOut"];
+function caseFile() {
+  replies["/matters/k/register"] = { rows: [], coverage: { complete: true }, policy_warnings: [] };
+  const page = (items: object[]) => ({ items, next_cursor: null });
+  vi.stubGlobal("fetch", ((plain) => async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const reply = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "content-type": "application/json" } });
+    if ((init?.method ?? "GET") === "GET") {
+      if (url.includes("/participants")) return reply(page([{ id: "p", name: "Lee Frost", role: "companion", adjustments: "A break every 45 minutes" }]));
+      if (url.includes("/suggestions")) return reply(page(url.includes("status=proposed") ? [{ id: "x", kind: "conflicting", text: "One pallet left", status: "proposed", citation_id: null }, { id: "y", kind: "conflicting", text: "Two pallets left", status: "proposed", citation_id: "c1", reference: "E3" }] : []));
+      if (url.endsWith("/meetings/m")) return reply({ ...cased, notes: "Written in the main window", version: 7 });
+    }
+    return (plain as typeof fetch)(input, init);
+  })(globalThis.fetch));
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ToastProvider><HearingPanel m={cased} h={hearing} time={null} open more={null} /></ToastProvider></QueryClientProvider></MemoryRouter>);
+}
+
+test("the case view shows adjustments, and says what AI found without a source or a check", async () => {
+  caseFile();
+  await screen.findByText("Welcome.");
+  await userEvent.keyboard("2");
+  expect(await screen.findByText("A break every 45 minutes")).toBeVisible();
+  expect(await screen.findAllByText("You have not checked this yet")).toHaveLength(2);
+  expect(screen.getAllByText(/Unsupported: no source is linked/)).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "E3" }));
+  expect(await screen.findByText("I saw two pallets leave")).toBeVisible();
+});
+
+test("a note keeps what was written elsewhere, and a flagged part can be found again", async () => {
+  caseFile();
+  await screen.findByText("Welcome.");
+  await userEvent.click(screen.getByRole("button", { name: "Flag" }));
+  await userEvent.click(screen.getByRole("button", { name: "Next part" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+  await userEvent.type(screen.getByLabelText("A note with the time"), "Asked 2 things");
+  expect(screen.getByRole("button", { name: /^Notes/ })).toHaveAttribute("aria-pressed", "true"); // Typing a 2 is not a shortcut.
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() => expect(sent.find((x) => x.url === "/meetings/m")?.body).toEqual({ notes: expect.stringMatching(/^Written in the main window\n\[.*\d\d:\d\d\] Asked 2 things$/) }));
+  await userEvent.click(screen.getByRole("button", { name: /^Go to this part: Welcome/ }));
+  expect(current()).toHaveTextContent("Welcome.");
+});

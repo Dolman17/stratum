@@ -63,7 +63,7 @@ export function Panes({ list, children, context, contextName = "Context", open }
       {(medium || open || !list) && (
         <div className="relative min-w-0 flex-1 overflow-y-auto">
           {context && !docked && (
-            <div className="sticky top-0 z-20 flex h-0 justify-end pr-3"><button className="btn mt-3 h-8 bg-surface" onClick={() => (roomy ? show(true) : setDrawer(true))}><PanelRight size={15} aria-hidden />{contextName}</button></div>
+            <div className="sticky top-0 z-20 flex h-0 justify-end pr-3 max-sm:static max-sm:h-auto max-sm:justify-start max-sm:pl-6"><button className="btn mt-3 h-8 bg-surface" onClick={() => (roomy ? show(true) : setDrawer(true))}><PanelRight size={15} aria-hidden />{contextName}</button></div>
           )}
           {children}
         </div>
