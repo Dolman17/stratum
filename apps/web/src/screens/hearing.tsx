@@ -27,12 +27,19 @@ export const useHearing = (id: string) => useGet("/meetings/{id}/hearing", { id 
 /** A person's local time of the hearing, when its calendar uses another time zone than London. */
 const there = (at: string, zone: string) => (zone && zone !== "Europe/London" ? `, ${new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at))} ${zone.replace("_", " ")}` : "");
 
-/** Opens the reading panel: a window that stays on top in the Windows app, an ordinary small window in a browser. */
+/** On a large screen the panel holds everything and leaves the left third for the call. On a smaller one it is a narrow window beside it. */
+export function panelSize(s: { availWidth: number; availHeight: number; availLeft?: number; availTop?: number }) {
+  if (s.availWidth < 1880) return "width=500,height=860";
+  const call = Math.max(640, Math.round(s.availWidth * 0.3));
+  return `width=${s.availWidth - call},height=${s.availHeight},left=${(s.availLeft ?? 0) + call},top=${s.availTop ?? 0}`;
+}
+
+/** Opens the reading panel: a window that stays on top in the Windows app, an ordinary window in a browser. */
 export function OpenPanel({ id }: { id: string }) {
   const toast = useToast();
   return <Btn onClick={() => {
     if (desktop.available) return desktop.call("open_panel", { meetingId: id }).catch((e) => toast(explain(e), true));
-    if (!window.open(`/panel?meeting=${id}`, "stratum-panel", "popup,width=460,height=820")) toast("The browser blocked the panel. Allow pop-ups for Stratum, or open it from the Windows app", true);
+    if (!window.open(`/panel?meeting=${id}`, "stratum-panel", `popup,${panelSize(window.screen)}`)) toast("The browser blocked the panel. Allow pop-ups for Stratum, or open it from the Windows app", true);
   }}>Open private panel</Btn>;
 }
 
@@ -123,7 +130,7 @@ export function ScriptBlocks({ blocks, map, open, shown, after }: { blocks: Bloc
   return <>{blocks.map((b) => (
     <div key={b.id} className="script-block" data-type={b.type}>
       <p className="script-kind">{typeName(b.type)}{BASIS[b.basis!] && <span className={b.basis === "unverified" ? "text-warn" : ""}>. {BASIS[b.basis!]}</span>}</p>
-      <p className="whitespace-pre-wrap">{b.text} <Cites ids={b.citations ?? []} map={map} open={open} shown={shown} /></p>
+      <p className="words whitespace-pre-wrap">{b.text} <Cites ids={b.citations ?? []} map={map} open={open} shown={shown} /></p>
       {after?.(b)}
     </div>
   ))}</>;

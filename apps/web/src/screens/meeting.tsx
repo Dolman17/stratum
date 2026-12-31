@@ -141,7 +141,7 @@ function AddBookmark({ m, open, at }: P & { at: () => number }) {
   const [text, set] = useState("");
   const act = useAct();
   const add = async () => { if (await act(() => post("/meetings/{id}/bookmarks", { id: m.id }, { at_ms: at(), label: text.trim() || "Bookmark" }), "Bookmark added")) set(""); };
-  return <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}><input className="input !w-56" aria-label="Bookmark name" placeholder="Bookmark this moment" value={text} disabled={!open} onChange={(e) => set(e.target.value)} /><Btn type="submit" disabled={!open}><Bookmark size={15} aria-hidden />Add bookmark</Btn></form>;
+  return <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}><input className="input !w-56" aria-label="Bookmark name" placeholder="Bookmark this moment" value={text} disabled={!open} onChange={(e) => set(e.target.value)} /><Btn type="submit" disabled={!open}><Bookmark size={15} aria-hidden />Add bookmark</Btn></form>;
 }
 function Bookmarks({ m, open, seek }: P & { seek?: (ms: number) => void }) {
   const q = useGet("/meetings/{id}/bookmarks", { id: m.id });
@@ -217,7 +217,7 @@ export function PrivatePanel() {
   const recording = capture && ["recording", "paused"].includes(capture.state) && <p role="status" className={capture.state === "recording" ? "text-bad" : "text-warn"}>{label(capture.state)}</p>;
   if (q.data && hearing.data && hearing.data.state !== "not_set_up") {
     const m = q.data;
-    return <HearingPanel m={m} h={hearing.data} open={canWrite} time={<span className="flex shrink-0 items-center gap-3">{recording}<time className="font-mono text-lg">{clock(at())}</time></span>} more={<><AddBookmark m={m} open={canWrite} at={at} /><div className="mt-5"><Questions m={m} open={canWrite} live at={at} /><LiveTranscript m={m} /></div></>} />;
+    return <HearingPanel m={m} h={hearing.data} open={canWrite} time={recording && <span className="flex items-center gap-1.5">{recording}<span className="tabular-nums text-muted">{clock(at())}</span></span>} more={<><AddBookmark m={m} open={canWrite} at={at} /><div className="mt-5"><Questions m={m} open={canWrite} live at={at} /><LiveTranscript m={m} /><Bookmarks m={m} open={canWrite} /></div></>} />;
   }
   return (
     <main className="h-full overflow-y-auto p-4">

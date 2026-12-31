@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { S } from "@/lib/api";
 import { ToastProvider } from "@/lib/data";
-import type { Hearing } from "./hearing";
+import { panelSize, type Hearing } from "./hearing";
 import { HearingPanel } from "./hearing-panel";
 
 vi.mock("@/lib/data", async (real) => ({ ...(await real<object>()), useSession: () => ({ owner: true, canWrite: true, me: { preferences: { theme: "dark" } }, refresh: async () => {} }) }));
@@ -95,4 +95,72 @@ test("the panel opens where the chair was, with the text size that was chosen", 
   expect(await screen.findByText("Part 3 of 3, 1 marked")).toBeVisible();
   expect(current()).toHaveTextContent("Anything else?");
   expect(document.querySelector<HTMLElement>("[style*='--script-size']")!.style.getPropertyValue("--script-size")).toBe("20px");
+});
+
+const cased = { ...meeting, matter_id: "k", client_id: "c", starts_at: "2026-12-30T10:00:00Z", notes: null } as unknown as S["MeetingOut"];
+function caseFile() {
+  replies["/matters/k/register"] = { rows: [], coverage: { complete: true }, policy_warnings: [] };
+  const page = (items: object[]) => ({ items, next_cursor: null });
+  vi.stubGlobal("fetch", ((plain) => async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const reply = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "content-type": "application/json" } });
+    if ((init?.method ?? "GET") === "GET") {
+      if (url.includes("/participants")) return reply(page([{ id: "p", name: "Lee Frost", role: "companion", adjustments: "A break every 45 minutes" }]));
+      if (url.includes("/suggestions")) return reply(page(url.includes("status=proposed") ? [{ id: "x", kind: "conflicting", text: "One pallet left", status: "proposed", citation_id: null }, { id: "y", kind: "conflicting", text: "Two pallets left", status: "proposed", citation_id: "c1", reference: "E3" }] : []));
+      if (url.endsWith("/meetings/m")) return reply({ ...cased, notes: "Written in the main window", version: 7 });
+    }
+    return (plain as typeof fetch)(input, init);
+  })(globalThis.fetch));
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><ToastProvider><HearingPanel m={cased} h={hearing} time={null} open more={null} /></ToastProvider></QueryClientProvider></MemoryRouter>);
+}
+
+test("the case view shows adjustments, and says what AI found without a source or a check", async () => {
+  caseFile();
+  await screen.findByText("Welcome.");
+  await userEvent.keyboard("2");
+  expect(await screen.findByText("A break every 45 minutes")).toBeVisible();
+  expect(await screen.findAllByText("You have not checked this yet")).toHaveLength(2);
+  expect(screen.getAllByText(/Unsupported: no source is linked/)).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "E3" }));
+  expect(await screen.findByText("I saw two pallets leave")).toBeVisible();
+});
+
+test("a note keeps what was written elsewhere, and a flagged part can be found again", async () => {
+  caseFile();
+  await screen.findByText("Welcome.");
+  await userEvent.click(screen.getByRole("button", { name: "Flag" }));
+  await userEvent.click(screen.getByRole("button", { name: "Next part" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+  await userEvent.type(screen.getByLabelText("A note with the time"), "Asked 2 things");
+  expect(screen.getByRole("button", { name: /^Notes/ })).toHaveAttribute("aria-pressed", "true"); // Typing a 2 is not a shortcut.
+  await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() => expect(sent.find((x) => x.url === "/meetings/m")?.body).toEqual({ notes: expect.stringMatching(/^Written in the main window\n\[.*\d\d:\d\d\] Asked 2 things$/) }));
+  await userEvent.click(screen.getByRole("button", { name: /^Go to this part: Welcome/ }));
+  expect(current()).toHaveTextContent("Welcome.");
+});
+
+const resize = (width: number, height: number) => act(() => { Object.assign(window, { innerWidth: width, innerHeight: height }); window.dispatchEvent(new Event("resize")); });
+afterEach(() => { Object.assign(window, { innerWidth: 1024, innerHeight: 768 }); });
+
+test("a large window shows everything at once, and a half-written note survives a change of size", async () => {
+  Object.assign(window, { innerWidth: 1780, innerHeight: 1300 });
+  caseFile();
+  expect(await screen.findByText("Welcome.")).toBeVisible();
+  for (const name of ["Script", "Case", "Documents of this case", "What if", "Notes"]) expect(screen.getByRole("region", { name })).toBeVisible();
+  expect(screen.queryByRole("group", { name: "What to show" })).toBeNull();
+  await userEvent.click(await within(screen.getByRole("region", { name: "Case" })).findByRole("button", { name: "E3" }));
+  expect(await screen.findByText("I saw two pallets leave")).toBeVisible();
+  expect(screen.getByText("Welcome.")).toBeVisible();
+  await userEvent.keyboard("{Escape}5");
+  expect(screen.getByRole("region", { name: "Notes" })).toHaveFocus();
+  await userEvent.type(screen.getByLabelText("A note with the time"), "Half a note");
+  resize(460, 820);
+  await userEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+  expect(screen.getByLabelText("A note with the time")).toHaveValue("Half a note");
+});
+
+test("the panel leaves room for the call on a large screen and stays small on others", () => {
+  expect(panelSize({ availWidth: 2560, availHeight: 1392 })).toBe("width=1792,height=1392,left=768,top=0");
+  expect(panelSize({ availWidth: 1920, availHeight: 1040, availLeft: 2560 })).toBe("width=1280,height=1040,left=3200,top=0");
+  expect(panelSize({ availWidth: 1536, availHeight: 824 })).toBe("width=500,height=860");
 });

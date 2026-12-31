@@ -37,7 +37,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Toasts.Provider value={push}>
       {children}
-      <div aria-live="polite" className="fixed bottom-4 left-1/2 z-50 flex w-[min(480px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
+      <div aria-live="polite" className="toasts fixed bottom-4 left-1/2 z-50 flex w-[min(480px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2">
         {items.map((t) => (
           <div key={t.id} role={t.bad ? "alert" : "status"} className="flex items-start justify-between gap-3 rounded-lg border border-line bg-raised px-4 py-3 shadow-lg">
             <span className={t.bad ? "text-bad" : ""}>{t.text}</span>

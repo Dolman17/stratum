@@ -1,7 +1,7 @@
 use crate::{hotkeys, state::App};
 use capture_core::{Error, Result, backup::Progress};
 use tauri::{
-    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -43,7 +43,16 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-/// A small window that stays on top. Windows is asked to leave it out of screen sharing, which Microsoft does not guarantee.
+/// How wide and high the panel is, and where, on a screen whose free area has this size. A large screen leaves the left third for the call.
+fn beside(width: f64, height: f64) -> Option<(f64, f64, f64)> {
+    (width >= 1880.0).then(|| {
+        let call = (width * 0.3).round().max(640.0);
+        // The frame and the title bar are not part of the size that is asked for.
+        (width - call - 16.0, height - 40.0, call)
+    })
+}
+
+/// A window that stays on top. Windows is asked to leave it out of screen sharing, which Microsoft does not guarantee.
 pub fn panel(app: &AppHandle, meeting: &str) -> Result<()> {
     // Only a real identifier can go into the address.
     if meeting.len() != 36 || !meeting.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
@@ -52,15 +61,25 @@ pub fn panel(app: &AppHandle, meeting: &str) -> Result<()> {
     if let Some(old) = app.get_webview_window("panel") {
         let _ = old.destroy();
     }
-    build(app, "panel", &format!("panel?meeting={meeting}"))
+    let screen = app.get_webview_window("main").and_then(|w| w.current_monitor().ok().flatten()).or_else(|| app.primary_monitor().ok().flatten());
+    let window = build(app, "panel", &format!("panel?meeting={meeting}"))
         .title("Stratum private panel")
-        .inner_size(420.0, 640.0)
+        .inner_size(480.0, 760.0)
         .min_inner_size(320.0, 320.0)
         .always_on_top(true)
         .content_protected(true)
         .build()
-        .map(drop)
-        .map_err(|_| Error::invalid("Windows could not open the private panel"))
+        .map_err(|_| Error::invalid("Windows could not open the private panel"))?;
+    // Moved in the screen's own pixels, because screens can differ in scale. If Windows refuses, the small panel is still there.
+    if let Some(s) = screen {
+        let (scale, area) = (s.scale_factor(), s.work_area());
+        let size = area.size.to_logical::<f64>(scale);
+        if let Some((width, height, left)) = beside(size.width, size.height) {
+            let _ = window.set_position(PhysicalPosition::new(area.position.x + (left * scale) as i32, area.position.y));
+            let _ = window.set_size(PhysicalSize::new((width * scale) as u32, (height * scale) as u32));
+        }
+    }
+    Ok(())
 }
 
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
@@ -132,5 +151,17 @@ pub fn backing_up(app: &AppHandle, now: Option<Progress>) {
         && let Some(tray) = app.tray_by_id(TRAY)
     {
         let _ = tray.set_tooltip(Some(text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::beside;
+
+    #[test]
+    fn the_panel_leaves_room_for_the_call() {
+        assert_eq!(beside(2560.0, 1392.0), Some((1776.0, 1352.0, 768.0)));
+        assert_eq!(beside(1920.0, 1040.0), Some((1264.0, 1000.0, 640.0)));
+        assert_eq!(beside(1536.0, 824.0), None);
     }
 }

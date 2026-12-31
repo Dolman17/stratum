@@ -8,11 +8,11 @@ export type Cite = S["CitationOut"];
 type Box = [number, number, number, number];
 
 /** One compact label for a passage, the same everywhere: E3 v2. A changed or withdrawn document is said in words as well. */
-export function CiteBtn({ id, cite, on, open }: { id: string; cite?: Cite; on?: boolean; open: (id: string) => void }) {
+export function CiteBtn({ id, cite, on, open, label }: { id: string; cite?: Cite; label?: string | null; on?: boolean; open: (id: string) => void }) {
   const stale = cite && cite.state !== "current";
   return (
     <button type="button" className={`cite ${stale ? "cite-old" : ""}`} aria-pressed={on} data-cite={id} title={cite ? `${cite.title}${cite.where && `, ${cite.where}`}` : undefined} onClick={(e) => { e.stopPropagation(); open(id); }}>
-      {cite?.reference ?? "Reference"}{cite && cite.version > 1 && <span className="font-normal"> v{cite.version}</span>}{stale && <span className="font-normal"> ({cite.state})</span>}
+      {cite?.reference ?? label ?? "Reference"}{cite && cite.version > 1 && <span className="font-normal"> v{cite.version}</span>}{stale && <span className="font-normal"> ({cite.state})</span>}
     </button>
   );
 }

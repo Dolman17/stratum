@@ -9,10 +9,15 @@ import { useWide } from "@/ui/panes";
 import { Field, Form } from "@/ui/form";
 import { Btn, Dialog, Empty, Load } from "@/ui/kit";
 
-const NAV: [string, string, LucideIcon][] = [
-  ["/", "My Day", CalendarDays], ["/intake", "Intake", Inbox], ["/advisory", "Advisory", Briefcase], ["/cases", "ER Cases", Scale], ["/assignments", "Assignments", FolderKanban], ["/calendar", "Calendar", CalendarRange], ["/meetings", "Meetings", Mic],
-  ["/clients", "Clients", Users], ["/documents", "Documents", FileText], ["/knowledge", "Knowledge", BookOpen], ["/time", "Time", Timer], ["/cpd", "CPD", GraduationCap], ["/settings", "Settings", Settings],
+/** In groups of what belongs together: today, casework, the diary, what is kept, and the practice itself. */
+const GROUPS: [string, string, LucideIcon][][] = [
+  [["/", "My Day", CalendarDays], ["/intake", "Intake", Inbox]],
+  [["/advisory", "Advisory", Briefcase], ["/cases", "ER Cases", Scale], ["/assignments", "Assignments", FolderKanban]],
+  [["/calendar", "Calendar", CalendarRange], ["/meetings", "Meetings", Mic]],
+  [["/clients", "Clients", Users], ["/documents", "Documents", FileText], ["/knowledge", "Knowledge", BookOpen]],
+  [["/time", "Time", Timer], ["/cpd", "CPD", GraduationCap], ["/settings", "Settings", Settings]],
 ];
+const NAV = GROUPS.flat();
 export const CATEGORIES = ["advice", "research", "meeting", "preparation", "drafting", "email", "travel", "admin"] as const;
 
 const TROUBLE = {
@@ -84,9 +89,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const nav = (
     <nav aria-label="Main" className={`flex h-full w-[208px] shrink-0 flex-col overflow-y-auto bg-[var(--forest)] p-3 ${wide ? "" : "fixed inset-y-0 left-0 z-40 shadow-2xl"}`}>
       <Link to="/" className="mb-3 flex items-center gap-2.5 px-3 py-1.5 text-[17px] font-semibold text-white hover:no-underline"><img src="/icon.svg" alt="" className="h-6 w-6" />Stratum</Link>
-      {NAV.map(([to, text, Icon]) => (
+      {GROUPS.map((group) => <div key={group[0][0]} className="nav-group">{group.map(([to, text, Icon]) => (
         <NavLink key={to} to={to} end={to === "/"} className="nav-link"><Icon size={17} aria-hidden />{text}{to === "/intake" && !!counts?.new_intake && <span className="ml-auto text-[var(--mint)]" aria-label={`${counts.new_intake} new`}>{counts.new_intake}</span>}</NavLink>
-      ))}
+      ))}</div>)}
       <div className="mt-auto pt-3">
         <NavLink to="/ai" className="nav-link"><Sparkles size={17} aria-hidden />AI workbench</NavLink>
         {owner && <NavLink to="/approvals" className="nav-link"><BadgeCheck size={17} aria-hidden />Approvals{!!counts?.pending_approvals && <span className="ml-auto text-[var(--mint)]" aria-label={`${counts.pending_approvals} waiting`}>{counts.pending_approvals}</span>}</NavLink>}

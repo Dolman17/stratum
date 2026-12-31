@@ -86,6 +86,11 @@ test("the scheduler prepares a confirmed hearing by itself", async ({ page }) =>
   await clean(page);
   await shot(page, "06-prepared-by-the-server", true);
   expect((await api(page, "GET", `/meetings/${meeting}/hearing`)).run.trigger).toBe("late");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Hearings, next two weeks" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Disciplinary hearing, J Marsh" }).first()).toBeVisible();
+  await clean(page);
+  await shot(page, "34-my-day");
 });
 
 test("a reference opens the exact passage, also on a scanned page", async ({ page }) => {
@@ -125,6 +130,78 @@ test("the script is edited, and late evidence is only suggested", async ({ page 
   await shot(page, "10-suggested-changes");
   await page.getByRole("button", { name: "Accept", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "Script, version 3" })).toBeVisible();
+});
+
+test("the case, its documents, wording for the unexpected and notes are at hand in the panel", async ({ page }) => {
+  const people = (await api(page, "GET", `/participants?matter_id=${matter}`)).items as { name: string }[];
+  if (!people.some((x) => x.name === "Lee Frost")) {
+    await api(page, "POST", "/participants", { matter_id: matter, name: "Lee Frost", role: "companion", adjustments: "Needs a break every 45 minutes" });
+    await api(page, "POST", "/chronology", { matter_id: matter, occurred_at: "2026-11-02T18:41:00Z", text: "One pallet left the yard with a signed note" });
+  }
+  await page.setViewportSize({ width: 460, height: 820 });
+  await page.goto(`/panel?meeting=${meeting}`);
+  const show = (name: string) => page.getByRole("group", { name: "What to show" }).getByRole("button", { name });
+  await expect(page.getByRole("region", { name: "Script" })).toBeVisible();
+  await page.keyboard.press("2");
+  await expect(show("Case")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("listitem").filter({ hasText: "Released two pallets of stock without a delivery note on 2 November 2026" }).first()).toBeVisible();
+  await expect(page.getByText("Needs a break every 45 minutes")).toBeVisible();
+  await expect(page.getByText("One pallet left the yard with a signed note")).toBeVisible();
+  await expect(page.getByText("You have not checked this yet").first()).toBeVisible(); // What AI found is never shown as settled.
+  await clean(page);
+  await fits(page);
+  await shot(page, "29-panel-case");
+  await page.getByRole("heading", { name: "Points in the evidence" }).evaluate((x) => x.scrollIntoView({ block: "start" }));
+  await shot(page, "30-panel-points");
+  await page.getByRole("button", { name: "Go to the questions" }).first().click();
+  await expect(page.getByLabel("Go to section").locator("option:checked")).toHaveText(/Allegation 1/);
+  await expect(page.locator("[aria-current=step]")).toBeFocused();
+  await show("Evidence").click();
+  await page.getByPlaceholder("Find E5, statement, policy").fill("statement j");
+  await expect(page.getByText("1 document", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^E\d+, paragraph/ }).first().click();
+  await expect(page.getByRole("region", { name: "Evidence" }).locator("mark")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Find E5, statement, policy").fill("");
+  await clean(page);
+  await fits(page);
+  await shot(page, "31-panel-documents");
+  await page.getByRole("button", { name: /^Read the whole text of E\d+/ }).first().click();
+  await expect(page.getByRole("group", { name: /^Text of/ })).toBeVisible();
+  await expect(page.locator("main a")).toHaveCount(0); // Nothing in the panel leads away from the hearing.
+  await show("What if").click();
+  await page.getByText("New evidence is brought up").click();
+  await expect(page.getByText(/I have not seen this before/)).toBeVisible();
+  await clean(page);
+  await shot(page, "32-panel-what-if");
+  await show("Script").click();
+  await page.getByRole("button", { name: "Flag", exact: true }).click();
+  await show("Notes").click();
+  await expect(page.getByText("Flagged.")).toBeVisible();
+  await page.getByLabel("A note with the time").fill("Asked for the original gate log");
+  await page.getByRole("button", { name: "Save note" }).click();
+  await expect(page.getByText(/^\[.*\d\d:\d\d\] Asked for the original gate log/)).toBeVisible();
+  await clean(page);
+  await fits(page);
+  await shot(page, "33-panel-notes");
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const name of ["Case", "Evidence", "What if", "Notes", "Script"]) { await show(name).click(); await fits(page); }
+  // A large screen: everything at once, with the left third free for the call.
+  for (const [width, height, name] of [[1264, 1000, "36-panel-wide-small"], [1776, 1352, "35-panel-wide"], [2560, 1352, "37-panel-full"]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const region of ["Script", "Case", "Documents of this case", "What if", "Notes"]) await expect(page.getByRole("region", { name: region, exact: true })).toBeInViewport();
+    await expect(page.locator("[aria-current=step]")).toBeInViewport(); // The chair's place survives the change of size.
+    await page.getByRole("button", { name: /^E\d+, paragraph/ }).first().click();
+    await expect(page.getByRole("region", { name: "Evidence", exact: true }).locator("mark")).toBeInViewport();
+    await expect(page.getByRole("region", { name: "Documents of this case", exact: true })).toBeInViewport();
+    await page.getByRole("button", { name: "Covered", exact: true }).click({ trial: true }); // No message lies over the buttons.
+    await clean(page);
+    await fits(page);
+    await shot(page, name);
+    await page.keyboard.press("Escape");
+  }
+  await expect(page.locator("main a")).toHaveCount(0);
+  await page.waitForTimeout(700); // The flag is saved half a second after it is set.
 });
 
 test("the panel is read beside the call with the AI service stopped", async ({ page }) => {

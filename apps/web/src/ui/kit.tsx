@@ -116,7 +116,7 @@ export function Status({ value, children }: { value?: string | null; children?: 
   );
 }
 export const Note = ({ children, bad }: { children: ReactNode; bad?: boolean }) => (
-  <p className={`flex max-w-[75ch] items-start gap-2 rounded border-l-[3px] bg-raised px-3 py-2 ${bad ? "border-bad" : "border-warn"}`}>
+  <p className={`flex max-w-[75ch] items-start gap-2 rounded border-l-[3px] bg-raised px-3 py-2.5 ${bad ? "border-bad" : "border-warn"}`}>
     <AlertTriangle size={15} className={`mt-0.5 shrink-0 ${bad ? "text-bad" : "text-warn"}`} aria-hidden /><span>{children}</span>
   </p>
 );
@@ -124,7 +124,7 @@ export const Note = ({ children, bad }: { children: ReactNode; bad?: boolean }) 
 // --- Layout -------------------------------------------------------------------------------------------------------
 export function Section({ title, action, children, className = "" }: { title: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`mb-8 ${className}`}>
+    <section className={`mb-9 ${className}`}>
       <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-2"><h2>{title}</h2><div className="flex flex-wrap gap-2">{action}</div></div>
       {children}
     </section>
@@ -164,8 +164,8 @@ export const Page = ({ title, actions, children, sub }: { title: ReactNode; acti
 );
 /** `minor` is for the title of a list pane while a record is open beside it, so that each screen keeps one main heading. */
 export const PageHead = ({ title, actions, sub, minor }: { title: ReactNode; actions?: ReactNode; sub?: ReactNode; minor?: boolean }) => (
-  <header className="flex flex-wrap items-start justify-between gap-3 px-6 pb-3 pt-5">
-    <div className="min-w-0">{minor ? <p className="text-xl font-semibold leading-tight">{title}</p> : <h1 tabIndex={-1} className="outline-none">{title}</h1>}{sub && <div className="mt-0.5 text-muted">{sub}</div>}</div>
+  <header className="flex flex-wrap items-start justify-between gap-3 px-6 pb-4 pt-6">
+    <div className="min-w-0">{minor ? <p className="font-serif text-xl font-semibold leading-tight">{title}</p> : <h1 tabIndex={-1} className="outline-none">{title}</h1>}{sub && <div className="mt-1 text-muted">{sub}</div>}</div>
     <div className="flex flex-wrap items-center gap-2">{actions}</div>
   </header>
 );

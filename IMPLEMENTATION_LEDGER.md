@@ -129,6 +129,7 @@ Kept because automated tests with stand-ins had missed them.
 - Hearings: ADR-0013 and docs/HEARING_PANEL.md. A case can have its own Dropbox folders, a document register, a script that is prepared six hours before a hearing, a panel to read it from, and a record made from the transcript. Tested only with a simulated Dropbox and a simulated model.
 - Claude's review of a hearing: ADR-0014. Off until the owner turns it on. Confirming a hearing approves it for that hearing, on stated terms and up to a stated amount. Tested only with a simulated Claude.
 - Claude can prepare a hearing from start to finish: ADR-0015. A setting, off until the owner chooses it. All text of the case is sent, with a stand-in for the name of the person the hearing is about. Tested only with a simulated Claude.
+- A new look, more in the hearing panel and a new My Day: ADR-0016. On a large screen the panel shows everything at once and leaves the left third for the call. Only the screens changed. No database update, new address or new outside service.
 - The older folder of a client in Connections works as before. Linked case folders are separate records.
 - Spreadsheet references are counted from cell A1. Before, they were wrong when the data did not start there.
 - When two workers of one queue ask for a job at the same moment, one can stop early. The scheduler starts the rest within 15 seconds. This was so before, and is left as it is.
