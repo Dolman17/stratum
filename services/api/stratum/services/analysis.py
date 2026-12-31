@@ -1,7 +1,8 @@
-"""Reading a case with the local model, one document and one part at a time.
+"""Reading a case, one document and one part at a time.
 
 Every suggestion must quote the document it comes from. The quotation is checked against the text before it is kept, and nothing
-becomes part of the case until a person accepts it. Only the model on this server is used."""
+becomes part of the case until a person accepts it. The model on this server reads, or Claude
+when the owner approved that with a hearing of the case (hearing_reader)."""
 
 from __future__ import annotations
 
@@ -24,10 +25,20 @@ from ..context import Ctx
 from ..errors import ApiError, conflict, invalid
 from ..events import emit
 from ..jobs import Defer, Permanent, enqueue, heartbeat, job
-from . import citations, hearing_settings, ingestion, meetings, register, search, transcribe
+from . import (
+    citations,
+    hearing_claude,
+    hearing_reader,
+    hearing_settings,
+    ingestion,
+    meetings,
+    register,
+    search,
+    transcribe,
+)
 from .evidence import normalise
 
-PART = 9000  # Characters for one question to the model. Long documents take several, and every part is counted.
+PART = local.PART
 AT_ONCE = 4  # Then more urgent work gets a turn.
 KINDS = list(m.CaseSuggestion.kind.type.enums)  # type: ignore[attr-defined]
 CLASSES = [x for x in m.CaseDocument.classification.type.enums if x not in ("unclassified", "template")]  # type: ignore[attr-defined]
@@ -113,7 +124,7 @@ def transcribe_file(db: Session, row: m.Job) -> dict[str, Any]:
 def wanted(db: Session, matter_id: uuid.UUID) -> bool:
     """Cases that a person linked a folder to or prepares a hearing in. Older cases are never read unasked."""
     s = hearing_settings.load(db)
-    if not (s.analyse_documents and s.use_local_ai):
+    if not s.analyse_documents or not (s.use_local_ai or hearing_claude.reading(db, matter_id)):
         return False
     return bool(register.links_of(db, matter_id)) or db.scalar(select(m.HearingPlan.id).where(m.HearingPlan.matter_id == matter_id).limit(1)) is not None
 
@@ -150,11 +161,11 @@ def plan_all(db: Session, matter_id: uuid.UUID, priority: str = "routine") -> in
     return sum(plan(db, matter_id, d, priority) for d in register.eligible(db, matter_id))
 
 
-def parts_of(chunks: list[m.SourceChunk]) -> list[list[m.SourceChunk]]:
+def parts_of(chunks: list[m.SourceChunk], most: int = PART) -> list[list[m.SourceChunk]]:
     out: list[list[m.SourceChunk]] = []
-    size = PART
+    size = most
     for c in chunks:
-        if size + len(c.text) > PART:
+        if size + len(c.text) > most:
             out.append([])
             size = 0
         out[-1].append(c)
@@ -172,21 +183,28 @@ def read(db: Session, row: m.Job) -> dict[str, Any]:
     if d is None:
         a.status, a.error = "waiting", "The case may not use this document now"
         return {"skipped": "not part of the case now"}
-    if not hearing_settings.load(db).use_local_ai:
+    hearing_reader.tidy(db, matter_id)
+    who = hearing_reader.Reader(db, matter_id)
+    if not who.claude and not who.may:
         return {"skipped": "local AI is switched off"}
-    try:
-        model = local.choose(db)
-    except local.NotReady as exc:
-        raise Defer(f"{exc}. The document stays in the register and is read later", after=600) from exc
+    if why := who.why_not(db):
+        raise Defer(f"{why}. The document stays in the register and is read later", after=600)
     chunks = list(db.scalars(select(m.SourceChunk).where(m.SourceChunk.source_version_id == version_id).order_by(m.SourceChunk.ordinal)))
-    text, parts, name = ingestion.full_text(db, version_id), parts_of(chunks), model.name
-    a.status, a.parts, a.model = "running", len(parts), name
-    db.commit()
-    missed = int(row.checkpoint.get("missed", 0))
-    for n, part in enumerate(parts[a.parts_done : a.parts_done + AT_ONCE], a.parts_done):
-        body = f"Document {d.reference}: part {n + 1} of {len(parts)}\n\n" + "\n\n".join(local.quoted(f"{d.reference}.{c.ordinal + 1}", d.title, c.text) for c in part)
+    text = ingestion.full_text(db, version_id)
+    if a.read_passages is None:  # Read by an earlier version, which went through equal parts in order.
+        a.read_passages = [c.ordinal for part in parts_of(chunks)[: a.parts_done] for c in part]
+    before = a.model.split(" and ") if a.model and a.read_passages else []
+    a.status = "running"
+    missed, lost = int(row.checkpoint.get("missed", 0)), set(row.checkpoint.get("lost", []))
+    for _ in range(AT_ONCE):
+        todo = parts_of([c for c in chunks if c.ordinal not in {*a.read_passages, *lost}], who.size)
+        a.parts = a.parts_done + len(todo)
+        db.commit()
+        if not todo:
+            break
+        part = todo[0]
         try:
-            data = local.ask(db, f"job:{row.id}", model, TASK, body, SCHEMA)
+            data = who.ask(db, f"job:{row.id}", hearing_reader.READ, TASK, f"Document {d.reference}: part {a.parts_done + 1} of {a.parts}", [(f"{d.reference}.{c.ordinal + 1}", d.title, c.text) for c in part], SCHEMA, analysis_id=str(id_), reference=d.reference)
         except local.NotReady as exc:
             raise Defer(f"{exc}. The rest of the document is read later", after=300) from exc
         d = _still(db, matter_id, version_id)  # The folder may have been unlinked while the model was reading.
@@ -196,16 +214,20 @@ def read(db: Session, row: m.Job) -> dict[str, Any]:
             return {"skipped": "the case may not use this document any more"}
         if data is None:
             missed += 1
+            lost |= {c.ordinal for c in part}
         else:
             a.rejected += _keep(db, d, data, text, {f"{d.reference}.{c.ordinal + 1}" for c in part})
-        a.parts_done = n + 1
-        heartbeat(db, row, missed=missed)
-    if a.parts_done < len(parts):
+            a.read_passages = [*(a.read_passages or []), *(c.ordinal for c in part)]
+        a.parts_done += 1
+        a.model = " and ".join(dict.fromkeys([*before, *who.used]))[:100]
+        heartbeat(db, row, missed=missed, lost=sorted(lost))
+    if any(c.ordinal not in {*(a.read_passages or []), *lost} for c in chunks):
         raise Defer("More of this document is still to be read", after=0)
+    a.parts = a.parts_done
     a.status, a.finished_at = "partial" if missed else "done", m.now()
-    a.error = f"{missed} of {len(parts)} parts could not be read by the local model" if missed else None
+    a.error = f"{missed} of {a.parts} parts could not be read" + ("" if any(x.startswith("Claude") for x in who.used) else " by the local model") if missed else None
     emit(db, "case", {"id": str(matter_id), "read": str(version_id)}, a.client_id, matter_id)
-    return {"parts": len(parts), "missed": missed, "rejected": a.rejected}
+    return {"parts": a.parts, "missed": missed, "rejected": a.rejected}
 
 
 def _still(db: Session, matter_id: uuid.UUID, version_id: uuid.UUID) -> register.Doc | None:

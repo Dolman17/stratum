@@ -16,10 +16,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from ..ai import local
 from ..ai.verify import CREDIBILITY, DECISION
 from ..errors import conflict, invalid
-from . import analysis, citations, ingestion, register, search
+from . import analysis, citations, hearing_reader, ingestion, register, search
 from .evidence import normalise
 
 TYPES = ("say", "question", "follow_up", "prompt")  # Read aloud, except the last, which only the chair sees.
@@ -222,7 +221,7 @@ class Builder:
             self.texts[d.version.id] = ingestion.full_text(self.db, d.version.id)
         return citations.issue(self.db, d.doc.matter_id, d.doc, d.source, d.version, quote, self.texts[d.version.id])
 
-    def build(self, model: m.AiModel | None) -> dict[str, Any]:
+    def build(self, model: hearing_reader.Reader | None) -> dict[str, Any]:
         warnings = register.policy_warnings(self.db, self.matter.id) if self.matter else []
         before, after = frame(self.kind, self.meeting, self.docs, warnings)
         self.unresolved += warnings
@@ -237,7 +236,7 @@ class Builder:
                     s["blocks"] += extra
         return {"hearing_type": self.kind, "sections": [*before, *middle, *after]}
 
-    def issue(self, x: dict[str, Any], model: m.AiModel | None) -> dict[str, Any]:
+    def issue(self, x: dict[str, Any], model: hearing_reader.Reader | None) -> dict[str, Any]:
         blocks: list[dict[str, Any]] = []
         sid = x["id"]
         if x["allegation_id"]:
@@ -290,10 +289,9 @@ class Builder:
     def difference(self, sid: str, a: m.Citation, b: m.Citation, question: str) -> dict[str, Any]:
         return block(_id(sid, str(a.id), str(b.id)), "question", f"{_says(a)} {_says(b).replace('Please look', 'Now please look', 1)} {question}", "verified", [str(a.id), str(b.id)])
 
-    def asked(self, x: dict[str, Any], model: m.AiModel, seen: set[uuid.UUID]) -> list[dict[str, Any]]:
-        """Questions from the local model. Each one that does not pass every check is replaced by an open question, or left out."""
+    def asked(self, x: dict[str, Any], model: hearing_reader.Reader, seen: set[uuid.UUID]) -> list[dict[str, Any]]:
+        """Questions from the model. Each one that does not pass every check is replaced by an open question, or left out."""
         picked, left = analysis.passages(self.db, self.docs, x["text"], 32)
-        self.provenance["model"] = model.name
         self.provenance["passages_read"] += len(picked)
         self.provenance["passages_left"] += left
         if left:
@@ -301,12 +299,12 @@ class Builder:
         home = {c.id: d for d, c in picked}
         out: list[dict[str, Any]] = []
         lines: list[str] = []
-        for part in analysis.parts_of([c for _, c in picked]):
-            body = f"Issue: {x['text']}\nKind of meeting: {self.kind}\n\n" + "\n\n".join(local.quoted(f"{home[c.id].reference}.{c.ordinal + 1}", home[c.id].title, c.text) for c in part)
-            data = local.ask(self.db, self.holder or f"script:{self.meeting.id}", model, ASK_TASK, body, ASK_SCHEMA)
+        for part in analysis.parts_of([c for _, c in picked], model.size):
+            data = model.ask(self.db, self.holder or f"script:{self.meeting.id}", hearing_reader.WRITE, ASK_TASK, f"Issue: {x['text']}\nKind of meeting: {self.kind}", [(f"{home[c.id].reference}.{c.ordinal + 1}", home[c.id].title, c.text) for c in part], ASK_SCHEMA)
+            self.provenance["model"] = model.name
             self.beat()
             if data is None:
-                self.unresolved.append(f"{x['title']}: the local model gave no usable answer for some passages")
+                self.unresolved.append(f"{x['title']}: the model gave no usable answer for some passages")
                 continue
             for q in data["questions"]:
                 c = self.cite(q["ref"], q["quote"])
@@ -331,7 +329,7 @@ class Builder:
                 out.append(self.difference(x["id"], a, b, q["question"].strip() if fair(q["question"], f"{a.quote} {b.quote} {x['text']}") else "Can you help me to understand the difference?"))
         if lines:
             out.append(block(f"{x['id']}.unverified", "question", "Is there anything else about this that you think I should know or look at?", "unverified"))
-            out.append(block(f"{x['id']}.unverified.note", "prompt", f"The local model suggested {len(lines)} further question(s) with quotations that are not in the documents. They were not used.", "unverified"))
+            out.append(block(f"{x['id']}.unverified.note", "prompt", f"The model suggested {len(lines)} further question(s) with quotations that are not in the documents. They were not used.", "unverified"))
         return out
 
     def appeal(self) -> dict[str, Any]:

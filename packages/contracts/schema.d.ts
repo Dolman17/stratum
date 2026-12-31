@@ -3658,7 +3658,7 @@ export interface paths {
         put?: never;
         /**
          * Analyse
-         * @description Read every document that was not read yet, with the model on this server only.
+         * @description Read every document that was not read yet: with the model on this server, or with Claude when that was approved with a hearing of this case.
          */
         post: operations["analyse_api_v1_matters__id__analyse_post"];
         delete?: never;
@@ -8766,6 +8766,10 @@ export interface components {
             available: boolean;
             /** Most */
             most: string;
+            /** Names */
+            names: string[];
+            /** Reads */
+            reads: boolean;
             /** Reason */
             reason: string | null;
             /** Sends */
@@ -8795,6 +8799,8 @@ export interface components {
             approved_at: string | null;
             /** Approved Most */
             approved_most: string | null;
+            /** Approved Reads */
+            approved_reads: boolean | null;
             /** Approved Sensitive */
             approved_sensitive: boolean | null;
             /** Available */
@@ -8815,10 +8821,16 @@ export interface components {
             model: string | null;
             /** Most */
             most: string;
+            /** Names */
+            names: string[];
             /** Points */
             points: components["schemas"]["ClaudePoint"][];
+            /** Reads */
+            reads: boolean;
             /** Reason */
             reason: string | null;
+            /** Requests */
+            requests: number;
             /** Reviewed At */
             reviewed_at: string | null;
             /** Sends */
@@ -11346,6 +11358,8 @@ export interface components {
             chair?: ("undecided" | "me" | "someone_else") | null;
             /** Claude */
             claude?: boolean | null;
+            /** Claude Names */
+            claude_names?: string[] | null;
             /** Hearing Type */
             hearing_type?: ("disciplinary" | "grievance" | "appeal" | "investigation" | "witness" | "capability" | "sickness" | "probation" | "redundancy" | "general") | null;
             /** Lead Minutes */
@@ -11419,6 +11433,11 @@ export interface components {
              */
             analyse_documents: boolean;
             /**
+             * Claude Full Max Cost
+             * @default 1.00
+             */
+            claude_full_max_cost: number | string;
+            /**
              * Claude Health
              * @default false
              */
@@ -11443,6 +11462,12 @@ export interface components {
              * @default true
              */
             detect_transcripts: boolean;
+            /**
+             * Engine
+             * @default local
+             * @enum {string}
+             */
+            engine: "local" | "claude";
             /** Folder Exclusions */
             folder_exclusions?: string[];
             /**
@@ -11504,6 +11529,11 @@ export interface components {
              */
             analyse_documents: boolean;
             /**
+             * Claude Full Max Cost
+             * @default 1.00
+             */
+            claude_full_max_cost: string;
+            /**
              * Claude Health
              * @default false
              */
@@ -11528,6 +11558,12 @@ export interface components {
              * @default true
              */
             detect_transcripts: boolean;
+            /**
+             * Engine
+             * @default local
+             * @enum {string}
+             */
+            engine: "local" | "claude";
             /** Folder Exclusions */
             folder_exclusions?: string[];
             /**
@@ -35500,6 +35536,7 @@ export interface operations {
         parameters: {
             query?: {
                 client_id?: string | null;
+                matter_id?: string | null;
             };
             header?: never;
             path?: never;

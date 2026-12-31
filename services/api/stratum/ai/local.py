@@ -13,6 +13,7 @@ from ..errors import ApiError
 from . import gpu, ollama, prompts, registry
 
 ROOM = 8192
+PART = 9000  # Characters for one question to the model. Long documents take several, and every part is counted.
 
 
 class NotReady(Exception):

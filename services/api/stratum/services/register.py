@@ -184,7 +184,7 @@ def status(d: Doc, read: dict[uuid.UUID, m.DocumentAnalysis], indexed: set[uuid.
     if a is not None and a.status == "done":
         return "analysed", v.extraction_error
     if a is not None and a.status in ("partial", "failed"):
-        return "indexed" if v.id in indexed else "extracted", a.error or "The local model could not read all of it"
+        return "indexed" if v.id in indexed else "extracted", a.error or "Not all of it could be read"
     return ("indexed" if v.id in indexed else "extracted"), v.extraction_error
 
 
@@ -205,12 +205,15 @@ def coverage(db: Session, matter_id: uuid.UUID) -> dict[str, Any]:
     waiting = db.scalar(select(func.count()).select_from(m.FolderItem).where(m.FolderItem.link_id.in_([x.id for x in links]), m.FolderItem.state == "waiting")) or 0
     stale = [x.path for x in links if x.last_success_at is None or x.last_error or x.state == "paused" or x.listing]
     whole = bool(wanted) and counts["analysed"] == wanted and not waiting and not stale
+    by = [a.model or "" for v, a in read.items() if a.status == "done" and a.parts]
+    claude = sum("Claude" in x for x in by)
+    who = "the local model" if not claude else "Claude" if claude == len(by) else f"Claude ({claude}) and the local model"
     if not wanted:
         text = "There are no documents in this case yet"
     elif whole:
-        text = f"All {wanted} documents were read and analysed by the local model"
+        text = f"All {wanted} documents were read and analysed by {who}"
     else:
-        text = f"{counts['analysed']} of {wanted} documents were analysed by the local model. {len(missing)} still {'needs' if len(missing) == 1 else 'need'} attention or time" + (", and a linked folder is not up to date" if stale else "")
+        text = f"{counts['analysed']} of {wanted} documents were analysed by {who}. {len(missing)} still {'needs' if len(missing) == 1 else 'need'} attention or time" + (", and a linked folder is not up to date" if stale else "")
     return {"counts": dict(counts), "documents": wanted, "analysed": counts["analysed"], "complete": whole, "summary": text, "missing": missing[:200], "stale_folders": stale, "waiting": waiting}
 
 

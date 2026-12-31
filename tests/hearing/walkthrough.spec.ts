@@ -293,6 +293,7 @@ test("Claude reviews a hearing overnight after the owner confirmed it on stated 
   await expect(page.getByText(/also approves Claude's review of this one hearing/)).toBeVisible();
   await clean(page);
   await shot(page, "22-confirm-with-claude", true);
+  await page.getByLabel("Names of the person this hearing is about").fill("J Marsh");
   await page.getByRole("button", { name: "Yes, I chair it" }).click();
   await expect(page.getByText("The camera at the gate may not have been checked")).toBeVisible({ timeout: 120_000 }); // No one approves a text.
   await expect(page.getByText(/1 question from Claude/)).toBeVisible();
@@ -309,6 +310,50 @@ test("Claude reviews a hearing overnight after the owner confirmed it on stated 
   await page.goto(`/meetings/${id}`);
   await expect(page.getByText(/1 question from Claude/)).toBeVisible();
   await fits(page);
+});
+
+test("Claude prepares a whole hearing, and the name of the person never goes out", async ({ page }) => {
+  await page.goto("/settings/hearings");
+  await page.getByLabel("Who prepares hearings").selectOption("claude");
+  await clean(page);
+  await page.getByLabel("Who prepares hearings").scrollIntoViewIfNeeded();
+  await shot(page, "25-claude-setting");
+  await page.getByRole("button", { name: "Save Claude settings" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.request.post(`${CONTROL}/ai`, { data: { on: false } }); // The model on the server is not there at all.
+  await page.request.post(`${CONTROL}/put`, { data: { name: "Statements/Second statement Marsh.txt", text: "Second statement of Jonathan Marsh. Mr Marsh, known as Jonno, was off sick with stress. The gate was open when Marhs left." } });
+  const at = new Date(Date.now() + 7 * 24 * 3600_000).toISOString();
+  const { id } = await api(page, "POST", "/meetings", { client_id: client, matter_id: matter, title: "Third hearing", starts_at: at, meeting_type: "hearing" });
+  await page.goto(`/meetings/${id}`);
+  await expect(page.getByText(/approves that Claude prepares this one hearing/)).toBeVisible();
+  await page.getByLabel("Names of the person this hearing is about").fill("");
+  await expect(page.getByRole("button", { name: "Yes, I chair it" })).toBeDisabled(); // Not without the name.
+  await page.getByLabel("Names of the person this hearing is about").fill("Jonathan Marsh, Jonno");
+  await clean(page);
+  await shot(page, "26-confirm-claude-prepares", true);
+  await page.getByRole("button", { name: "Yes, I chair it" }).click();
+  await page.getByRole("button", { name: "Prepare now" }).click();
+  await expect(page.getByText(/Claude reads the documents, writes the script/)).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => (await api(page, "GET", `/meetings/${id}/hearing`)).state, { timeout: 150_000 }).toMatch(/ready|incomplete/);
+  const jobs = (await api(page, "GET", `/ai/jobs?matter_id=${matter}&limit=100`)).items.filter((x: { task: string }) => /hearing_(read|script)/.test(x.task));
+  expect(jobs.some((x: { task: string }) => x.task === "hearing_read") && jobs.some((x: { task: string }) => x.task === "hearing_script")).toBe(true);
+  for (const x of jobs) {
+    const text = (await api(page, "GET", `/ai/jobs/${x.id}`)).redacted_context;
+    expect(text).not.toMatch(/marsh|marhs|jonathan|jonno/i);
+    if (x.task === "hearing_read") expect(text).toContain("off sick with stress");
+  }
+  await page.goto(`/ai/${jobs.find((x: { task: string }) => x.task === "hearing_read").id}`); // The owner can read what was sent.
+  await expect(page.getByRole("heading", { name: "Read documents for a hearing" })).toBeVisible();
+  await expect(page.getByText("off sick with stress").first()).toBeVisible();
+  await clean(page);
+  await shot(page, "28-exact-text");
+  await page.goto(`/meetings/${id}`);
+  await expect(page.getByText(/It has answered \d+ requests? so far/)).toBeVisible();
+  await clean(page);
+  await shot(page, "27-claude-prepared", true);
+  await page.goto(`/meetings/${id}?tab=script`);
+  await expect(page.getByText("What can you tell me about the gate?").first()).toBeVisible();
+  await page.request.post(`${CONTROL}/ai`, { data: { on: true } });
 });
 
 test("the settings can be changed", async ({ page }) => {

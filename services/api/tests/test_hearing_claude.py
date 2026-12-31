@@ -70,7 +70,7 @@ def switch(owner, **kw):
 
 
 def approve(case, meeting, on=True, **kw):  # noqa: F811
-    return case.api.patch(f"/meetings/{meeting['id']}/hearing", {"claude": on, **({"chair": "me"} if on else {})}, case.hearing(meeting)["version"], **kw)
+    return case.api.patch(f"/meetings/{meeting['id']}/hearing", {"claude": on, **({"chair": "me", "claude_names": ["J Marsh"]} if on else {})}, case.hearing(meeting)["version"], **kw)
 
 
 def seen(case, meeting):  # noqa: F811
