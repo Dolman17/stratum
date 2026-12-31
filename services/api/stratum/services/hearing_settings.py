@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -27,6 +27,8 @@ class HearingSettings(BaseModel):
     suggest_follow_ups: bool = True
     analyse_documents: bool = True
     use_local_ai: bool = True
+    engine: Literal["local", "claude"] = "local"  # Who reads the documents and writes the script. Claude also needs the approval of each hearing.
+    claude_full_max_cost: Decimal = Field(Decimal("1.00"), ge=Decimal("0.01"), le=Decimal("20"), max_digits=6, decimal_places=2)  # In pounds, for one hearing that Claude prepares.
     claude_review: bool = False  # Off until the owner turns it on. Each hearing still needs its own approval.
     claude_max_cost: Decimal = Field(Decimal("0.25"), ge=Decimal("0.01"), le=Decimal("10"), max_digits=6, decimal_places=2)  # In pounds, for one hearing.
     claude_health: bool = False  # Whether passages about health and other sensitive matters may be sent too.

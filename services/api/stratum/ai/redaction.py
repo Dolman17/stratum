@@ -69,6 +69,7 @@ class Redactor:
         self.strict = strict
         self.map: dict[str, str] = {}
         self.tokens: dict[str, str] = {}
+        self.forms: dict[str, set[str]] = {}  # How each one was written, to find a quotation again.
         self.counts: dict[str, int] = {}
         self.names: list[tuple[re.Pattern[str], str, str]] = []
         for full, kind in sorted(set(names), key=lambda x: -len(x[0])):
@@ -85,6 +86,7 @@ class Redactor:
             token = f"[{kind}_{self.counts[kind]}]"
             self.tokens[key] = token
             self.map[token] = original
+        self.forms.setdefault(self.tokens[key], set()).add(original)
         return self.tokens[key]
 
     def __call__(self, text: str) -> str:
@@ -93,7 +95,9 @@ class Redactor:
         for pattern, kind, full in self.names:
 
             def swap(x: re.Match[str], k: str = kind, f: str = full) -> str:
-                return self.token(k, f)
+                token = self.token(k, f)
+                self.forms[token].add(x.group(0))
+                return token
 
             text = pattern.sub(swap, text)
         if self.strict:

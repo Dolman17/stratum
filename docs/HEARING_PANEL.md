@@ -22,7 +22,7 @@ The top of the **Document register** says how many documents were read and names
 
 | It says | It means |
 |---|---|
-| Analysed | The local model read every part |
+| Analysed | Claude or the local model read every part |
 | Searchable, not analysed | The text is there and can be searched. The model has not read all of it |
 | Read from a scan | The words were recognised in a picture. Check them against the page, which you can show beside the text |
 | Failed | It could not be read. The reason is given. **Try again** after you fix it |
@@ -80,10 +80,35 @@ To check it: choose a line number to correct words or a speaker, or **Change** t
 
 **Your private review** is for your own thoughts and possible follow-ups. Only you see it. It is never part of the record, the minutes, an export or an outcome draft. It is found in a request for personal data, because the law may cover it. Decide with advice what to disclose.
 
-## Claude's review (optional)
-Your own server is good at small, repeated work: reading each document, finding dates, people and quotations, and matching a transcript. Claude is better at weighing many passages together. So the work is split:
+## Letting Claude prepare the whole hearing (optional)
+This is the fast way for a large case. Claude reads the documents, writes the script and reviews it.
 
-| On your server, always | By Claude, when you approved it |
+**To turn it on:** set up the Anthropic key, model, prices and budget in Settings, **AI and budget**. Then, in Settings, **Meetings and hearings**, set **Who prepares hearings** to Claude, check the most it may spend on one hearing (£1.00 to begin with), and choose **Save Claude settings**. The monthly budget and the limit for one request in AI and budget apply too. A real client also needs every point in Settings, **Governance sign-off**.
+
+**For each hearing** you enter the names of the person it is about, and confirm. Enter the full name first, then nicknames, a former name and other spellings, separated by commas. Without a name, Claude cannot be approved.
+
+**For a hearing that is already being prepared,** open the meeting and look under Prepare. Enter the names and choose **Approve for this hearing**. If you approved Claude's review of quotations before, the button says **Let Claude prepare this hearing**. Documents that are finished are not read again. The rest go to Claude, and a document that was half read goes on from there. If the local model is in the middle of a document, it reads up to four more parts before Claude takes over.
+
+**What is sent:** the text of the case documents, also about health and other sensitive matters, but no file itself.
+
+**The person's name is never sent.** Each time it occurs it is swapped for a stand-in, `[EMPLOYEE_1]`. Your server keeps the key and puts the name back in what you see. This covers the first or last name alone, initials, "Mr M", file names, addresses, split names and most misspellings. The finished text is searched once more just before it goes, and is not sent if the name is still in it. Words that only look like the name are swapped too, so Claude sometimes sees less than you do.
+
+**What can still slip through:**
+- a nickname, former name or relative's name that you did not enter
+- a spelling that is far from the name
+- a job title, date or event that tells a reader who it is
+- the name of somebody else, when Stratum does not know it and it stands alone
+
+So the text is not anonymous. Every request and its exact text is in the **AI workbench**.
+
+**When Claude has to stop,** because the amount is used up, you chose **Withdraw** or Anthropic cannot be reached, your own server goes on, if local AI is on. The meeting says who read what. Matching the transcript, and questions you ask about a case, always use your own server.
+
+**To go back:** set **Who prepares hearings** to My own server.
+
+## Claude's review alone (optional)
+This is for when your own server prepares hearings. Your own server is good at small, repeated work: reading each document, finding dates, people and quotations, and matching a transcript. Claude is better at weighing many passages together. So the work is split:
+
+| On your server | By Claude, when you approved it |
 |---|---|
 | Read every document and scan | Compare accounts across the case |
 | Find dates, allegations and quotations | Point out what speaks for the person and could be missed |
@@ -106,10 +131,10 @@ Your own server is good at small, repeated work: reading each document, finding 
 Settings, **Meetings and hearings**: automatic preparation, the lead time (6 hours), how long to wait for documents (45 minutes), suggestions, transcripts, messages, local AI, and for folders the interval (5 minutes), subfolders and what to leave out.
 
 ## Limits
-- Reading quality depends on the local model and on the graphics card. Very long case files can take hours the first time. Unchanged documents are not read again. Link the folder well before the hearing.
-- One question to the model covers about 9,000 characters. Long documents take several. A part that could not be read is counted and named.
+- Reading quality depends on the model. With your own server, time depends on the graphics card, and very long case files can take hours the first time. Unchanged documents are not read again. Link the folder well before the hearing.
+- One question to the model covers about 9,000 characters, or 18,000 with Claude. Long documents take several. A part that could not be read is counted and named.
 - Scans are read in English only, by Tesseract. Handwriting is mostly not recognised.
-- Claude is only used here for the review below, and only when you approved it with the hearing. Reading documents, the first script and the record always use your own server.
+- Claude is only used for a hearing that you approved it for. The hearing record always uses your own server.
 - Photos in HEIC format, password-protected files and online-only files such as Dropbox Paper are listed as not readable.
 - A file at Dropbox has the same size limit as an upload.
 
@@ -124,12 +149,14 @@ The audit log says who did what and when. It holds no text from documents or tra
 | Needs a new sign-in | Reconnect Dropbox in Settings, Connections. Nothing is lost |
 | The folder was moved or cannot be found | Choose **Change** and pick it again |
 | Not up to date for a long time | **Sync now**. If that fails, Settings, Jobs gives the reason |
-| Documents stay "Searchable, not analysed" | The local model is not ready: `infra/stratum.sh logs ollama`. It goes on by itself afterwards |
+| Documents stay "Searchable, not analysed" | The local model is not ready: `infra/stratum.sh logs ollama`. It goes on by itself afterwards. With Claude, the meeting says under Claude why it stopped |
 | Script ready, with gaps | Open the register. Fix or leave out what it names, then **Prepare again** |
 | A transcript waits for a choice | Case, Documents, **Hearing transcripts**: choose the hearing |
 
 ## For the server
 **What is new:** the database update `0008`, which only adds tables and columns, and Tesseract with its English data inside the converter image. There is no new container, port, volume or outside service. Dropbox needs no new permission: `account_info.read`, `files.metadata.read` and `files.content.read`.
+
+Letting Claude prepare hearings adds the database update `0010`, which adds two empty columns. Nothing is sent until you choose it in Settings and approve a hearing.
 
 **Order:** the server first, then the Windows app, because the app contains the screens. Use the usual upgrade in [OPERATIONS.md](OPERATIONS.md). It makes a backup and updates the database before the new version starts.
 

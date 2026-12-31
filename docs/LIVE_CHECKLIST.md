@@ -51,8 +51,11 @@ Use a made-up case and a test folder in Dropbox. The steps are in [HEARING_PANEL
 - [ ] On Windows: a test share shows whether the panel is hidden. Do not rely on it
 - [ ] With Claude switched on, a made-up hearing is confirmed in the evening and reviewed by itself. Read the exact text that was prepared: no real name, contact detail or file name is in it
 - [ ] The points and questions from Claude are useful, each source opens, and the cost matches the Anthropic console
-- [ ] A made-up passage about health is held back and counted
+- [ ] With Claude's review alone, a made-up passage about health is held back and counted
 - [ ] After **Withdraw**, preparing again sends nothing
+- [ ] With **Who prepares hearings** set to Claude, a made-up hearing is read, written and reviewed. Note the time and the cost, and compare the cost with the Anthropic console
+- [ ] In the AI workbench, search the exact text of ten of those requests for the person's first name, last name and nickname. None is there
+- [ ] Quotations in the script show the real name, and each opens the right passage
 
 ## Microsoft Teams
 - [ ] Transcript from a meeting that you organised, with administrator consent

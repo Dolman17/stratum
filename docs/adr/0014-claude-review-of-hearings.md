@@ -1,4 +1,6 @@
 # ADR-0014 Claude's review of a hearing, approved with the hearing
+Widened on 31 December 2026 by [ADR-0015](0015-claude-prepares-hearings.md): the owner can also let Claude read the documents and write the script.
+
 Asked for by the owner on 30 December 2026: split the analysis between the local model and Claude, and let confirming the hearing be the approval, because preparation may run in the early hours. It changes one point of [ADR-0013](0013-hearings.md) and adds an exception to [ADR-0006](0006-approvals.md).
 
 **The approval is for terms, not for a text.** Nobody can read the exact text at four in the morning. The owner approves which hearing and case, which provider, what kind of text, whether sensitive passages are included, and the most it may cost. These terms are stored with their hash, and every run compares itself with them. Wider settings later do not widen an approval that was given.

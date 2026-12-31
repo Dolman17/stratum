@@ -133,7 +133,7 @@ class SourceLayout(Row):
 
 
 class DocumentAnalysis(Editable):
-    """What the local model really read of one version, for one case. A second run of the same thing is refused by the key."""
+    """What was really read of one version, for one case. A second run of the same thing is refused by the key."""
 
     __tablename__ = "document_analyses"
     __table_args__ = (same_client("matter_id", "matters"), same_client("source_version_id", "source_versions"), UniqueConstraint("matter_id", "source_version_id", "prompt_version"))
@@ -148,6 +148,7 @@ class DocumentAnalysis(Editable):
     error: Mapped[str | None] = mapped_column(String(500))
     finished_at: Mapped[datetime | None]
     rejected: Mapped[int] = mapped_column(Integer, default=0)  # Statements whose quotation was not in the document.
+    read_passages: Mapped[list[Any] | None]  # Which passages were read, so that another model can go on with the rest.
 
 
 class CaseSuggestion(Editable):
@@ -217,6 +218,7 @@ class HearingPlan(Editable):
     finished_at: Mapped[datetime | None]
     progress: Mapped[dict[str, Any]] = mapped_column(default=dict)
     claude_approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approvals.id"))  # The owner's standing approval for this one hearing.
+    claude_names: Mapped[list[Any] | None]  # What the person is called, besides the name in the case. Never sent.
 
 
 class PreparationRun(Editable):

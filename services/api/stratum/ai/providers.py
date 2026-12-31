@@ -17,6 +17,14 @@ from .ollama import ModelError
 ENDPOINTS = {"anthropic": "https://api.anthropic.com/v1/messages", "openai": "https://api.openai.com/v1/chat/completions"}
 
 
+class Busy(ModelError):
+    """The provider may answer a little later. ``unknown`` when the request may have arrived and been charged."""
+
+    def __init__(self, message: str, unknown: bool = False):
+        super().__init__(message)
+        self.unknown = unknown
+
+
 def configured(provider: str) -> bool:
     return connections.ai_key(provider)[0] is not None
 
@@ -47,12 +55,14 @@ def call(provider: str, model: str, system: str, user: str, max_output: int, cli
     try:
         reply = own.post(ENDPOINTS[provider], json=body, headers=headers)
     except httpx.HTTPError as exc:
-        raise ModelError("The provider could not be reached. Check usage there before trying again") from exc
+        raise Busy("The provider could not be reached. Check usage there before trying again", unknown=not isinstance(exc, httpx.ConnectError)) from exc
     finally:
         if client is None:
             own.close()
     if reply.status_code in (401, 403):
         raise ModelError("The provider rejected the API key")
+    if reply.status_code == 429 or reply.status_code >= 500:
+        raise Busy(f"The provider returned an error ({reply.status_code})")
     if not reply.is_success:
         raise ModelError(f"The provider returned an error ({reply.status_code})")
     data = reply.json()

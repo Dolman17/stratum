@@ -1,8 +1,9 @@
 """Claude looks across the evidence of one hearing, after the model on this server has read it.
 
 Nobody is there to approve the text at four in the morning, so the owner approves the terms when they confirm the hearing: which hearing,
-which provider, what kind of text and how much it may cost. Every run compares itself with those terms. Only short quotations go out, never
-a file, and everything that comes back is a suggestion. The script does not wait for this and does not need it."""
+which provider, what kind of text and how much it may cost. Every run compares itself with those terms. The owner chooses
+whether Claude only reviews short quotations, or also reads the documents and writes the script (hearing_reader). In both cases the name of the
+person the hearing is about is replaced, and the review is a suggestion that the script does not wait for."""
 
 from __future__ import annotations
 
@@ -20,18 +21,21 @@ from sqlalchemy.orm import Session
 from .. import approvals
 from .. import models as m
 from ..ai import ollama, prompts, redaction, registry, runner, verify
+from ..ai.keep_out import Guard, Hider
 from ..context import Ctx
 from ..crypto import canonical_hash, encrypt_json
-from ..errors import ApiError, conflict
+from ..errors import ApiError, conflict, invalid
 from ..events import emit
 from ..jobs import Permanent, enqueue, job
-from . import citations, hearing_settings, hearings, register, scripts, search
+from . import analysis, citations, hearing_settings, hearings, register, scripts, search
 from .ops import governance_signed_off
 
 ACTION = "hearing.claude"
 PROVIDER = "anthropic"
+TASKS = ("hearing_review", "hearing_read", "hearing_script")
 MOST_TOKENS = 40_000
 KINDS = ("allegation", "account", "supporting", "conflicting", "mitigation", "policy", "chronology", "correspondence", "deadline", "action", "gap")  # A list of people is never sent.
+FULL = "The whole text and the titles of the case documents, also about health and other sensitive matters, the allegations, and later short quotations with the planned questions. Names and contact details are replaced first, and the name of the person the hearing is about is never sent"
 SENDS = "Short quotations from the case documents with what was found about each, the allegations, and the questions already planned. Never whole files. Names and contact details are replaced first"
 # Wide on purpose: when in doubt, a passage stays here.
 SENSITIVE = re.compile(
@@ -42,11 +46,14 @@ SENSITIVE = re.compile(
 )  # fmt: skip
 SOURCE = re.compile(r'<source id="(S\d+)" title="[^"]*">\n(.*?)\n</source>', re.S)
 
+LABELLED = re.compile(r'<source id="S\d+" title="([^"]*)">\n(.*?)\n</source>', re.S)
+
 
 # --- The approval -------------------------------------------------------------------------------------------------
 def unavailable(db: Session, client_id: uuid.UUID | None = None) -> str | None:
     """Why Claude cannot be used for hearings now. Empty when it can."""
-    if not hearing_settings.load(db).claude_review:
+    s = hearing_settings.load(db)
+    if not s.claude_review and s.engine != "claude":
         return "Claude is switched off for hearings in Settings, Meetings and hearings"
     try:
         registry.external_model(db, PROVIDER)
@@ -58,8 +65,23 @@ def unavailable(db: Session, client_id: uuid.UUID | None = None) -> str | None:
     return None
 
 
+def most(s: hearing_settings.HearingSettings) -> Decimal:
+    return s.claude_full_max_cost if s.engine == "claude" else s.claude_max_cost
+
+
+def subject(db: Session, matter_id: uuid.UUID, plan: m.HearingPlan | None = None) -> list[str]:
+    """Everything the person this hearing is about is known to be called."""
+    P = m.Participant
+    out: list[str] = []
+    for p in db.scalars(select(P).where(P.matter_id == matter_id, P.role == "subject", P.archived_at.is_(None)).order_by(P.created_at)):
+        contact = db.get(m.Contact, p.contact_id) if p.contact_id else None
+        out += [p.name, *([contact.name] if contact else [])]
+    return [x for x in dict.fromkeys([*out, *((plan.claude_names or []) if plan else [])]) if Guard([x]).words]
+
+
 def terms(meeting: m.Meeting, s: hearing_settings.HearingSettings) -> dict[str, Any]:
-    return {"hearing": str(meeting.id), "case": str(meeting.matter_id), "provider": PROVIDER, "sends": SENDS, "names_replaced": True, "sensitive": s.claude_health, "most": f"{s.claude_max_cost:.2f}", "ends": "When the hearing starts, or when you withdraw it"}
+    full = s.engine == "claude"
+    return {"hearing": str(meeting.id), "case": str(meeting.matter_id), "provider": PROVIDER, "reads": full, "sends": FULL if full else SENDS, "names_replaced": True, "sensitive": full or s.claude_health, "most": f"{most(s):.2f}", "ends": "When the hearing starts, or when you withdraw it"}
 
 
 def approve(ctx: Ctx, plan: m.HearingPlan, meeting: m.Meeting) -> None:
@@ -71,12 +93,17 @@ def approve(ctx: Ctx, plan: m.HearingPlan, meeting: m.Meeting) -> None:
         raise conflict("not_confirmed", "Confirm the case and that you chair this hearing first")
     if meeting.starts_at <= m.now() or plan.state in hearings.UNDER_WAY:
         raise conflict("too_late", "This hearing has started, so there is nothing left to prepare")
-    data = terms(meeting, hearing_settings.load(ctx.db))
+    if not subject(ctx.db, meeting.matter_id, plan):
+        raise invalid("Enter the name of the person this hearing is about, so that it can be kept out of everything that is sent", claude_names="Required")
+    s = hearing_settings.load(ctx.db)
+    data = terms(meeting, s)
     row = approvals.request(ctx, ACTION, plan.id, data, data, meeting.client_id)
     row.expires_at = meeting.starts_at + timedelta(days=60)  # Room for a new date. The start of the hearing ends it in any case.
     plan.claude_approval_id = approvals.decide(ctx, row, True, row.payload_hash).id
     run = ctx.db.scalar(select(m.PreparationRun).where(m.PreparationRun.meeting_id == meeting.id).order_by(m.PreparationRun.created_at.desc()).limit(1))
-    if run is not None and run.status in hearings.PREPARED:  # Prepared already, so it need not wait for the next time.
+    ctx.db.flush()
+    more = analysis.plan_all(ctx.db, meeting.matter_id, "interactive") if data["reads"] and s.analyse_documents else 0  # What was read already is not read again.
+    if run is not None and run.status in hearings.PREPARED and not (more and s.refresh_evidence):  # Prepared already, so it need not wait for the next time.
         enqueue(ctx.db, "hearing.claude", {"run_id": str(run.id)}, client_id=run.client_id, matter_id=run.matter_id, max_attempts=1, idempotency_key=f"claude:{run.id}:{row.id}")
 
 
@@ -110,9 +137,28 @@ def _refusal(db: Session, plan: m.HearingPlan | None, meeting: m.Meeting) -> str
     return halt[1] if halt else unavailable(db, meeting.client_id)
 
 
+def reading(db: Session, matter_id: uuid.UUID, meeting_id: uuid.UUID | None = None) -> tuple[m.HearingPlan, m.Meeting, m.Approval] | None:
+    """The hearing of this case whose approval lets Claude read the documents now, or nothing."""
+    if hearing_settings.load(db).engine != "claude":
+        return None
+    P, M = m.HearingPlan, m.Meeting
+    rows = select(P, M).join(M, M.id == P.meeting_id).where(M.matter_id == matter_id, P.claude_approval_id.is_not(None)).order_by(M.starts_at, M.id).execution_options(populate_existing=True)
+    if meeting_id is not None:
+        rows = rows.where(M.id == meeting_id)
+    for plan, meeting in db.execute(rows).tuples():
+        row = approval_of(db, plan, meeting)
+        if row is not None and row.summary.get("reads") and _refusal(db, plan, meeting) is None and subject(db, matter_id, plan) and spent(db, meeting.id) < Decimal(row.summary["most"]):
+            return plan, meeting, row
+    return None
+
+
 def spent(db: Session, meeting_id: uuid.UUID) -> Decimal:
+    """Everything Claude did for this hearing. A request whose answer was lost counts at its highest cost."""
     A, R = m.AiJob, m.AiRun
-    return db.scalar(select(func.coalesce(func.sum(R.cost), 0)).join(A, A.id == R.ai_job_id).where(*_of(meeting_id))) or Decimal(0)
+    mine = (A.task.in_(TASKS), A.target["meeting_id"].astext == str(meeting_id))
+    known = db.scalar(select(func.coalesce(func.sum(R.cost), 0)).join(A, A.id == R.ai_job_id).where(*mine)) or Decimal(0)
+    lost = db.scalar(select(func.coalesce(func.sum(A.estimated_cost), 0)).where(*mine, A.target["unknown_cost"].astext == "true", ~select(R.id).where(R.ai_job_id == A.id).exists())) or Decimal(0)
+    return known + lost
 
 
 def _of(meeting_id: uuid.UUID) -> tuple[Any, ...]:
@@ -210,6 +256,9 @@ def review(db: Session, row: m.Job) -> dict[str, Any]:
     assert plan is not None and meeting.matter_id is not None
     approval, matter = approval_of(db, plan, meeting), db.get(m.Matter, meeting.matter_id)
     assert approval is not None and approval.approver_id is not None and matter is not None
+    called = subject(db, matter.id, plan)
+    if not called:
+        return {"skipped": "The name of the person this hearing is about is not known, so nothing can be sent"}
     model = registry.external_model(db, PROVIDER)
     p, b = collect(db, meeting, plan, matter, bool(approval.summary["sensitive"]), min(MOST_TOKENS, model.context_tokens // 2))
     if not any(x[2] for x in p.items):
@@ -224,8 +273,10 @@ def review(db: Session, row: m.Job) -> dict[str, Any]:
     db.flush()
     items = [m.AiContextItem(ai_job_id=ai.id, reference=f"S{n}", label=label, text=text, locator=locator) for n, (label, text, locator) in enumerate(p.items, 1)]
     db.add_all(items)
-    hide = redaction.Redactor(names(db, matter), strict=True)
+    hide = Hider(called, names(db, matter))
     body = prompts.user(ai.task, "", runner.render(items, hide), include_schema=True)
+    if any(hide.guard.found(x) for pair in LABELLED.findall(body) for x in pair):  # Every form was replaced above. If one is ever left, nothing goes out.
+        raise Permanent("The name could not be replaced with certainty")
     ai.redaction_map, ai.sensitivity = encrypt_json(hide.map), runner.sensitivity([i.text for i in items])
     places = {i.reference: i.locator for i in items if i.locator}
     ids, approved = (ai.id, meeting.id, run.id), approval.id
@@ -340,19 +391,25 @@ def view(ctx: Ctx, meeting: m.Meeting, plan: m.HearingPlan | None) -> dict[str, 
     wanted = {uuid.UUID(c) for x in points for c in x["citations"]}
     return {
         **offer(ctx, meeting.client_id), "approved_at": row.decided_at if row else None, "approved_most": Decimal(row.summary["most"]) if row else None, "approved_sensitive": bool(row.summary["sensitive"]) if row else None,
-        "ended": bool(plan and (plan.state in hearings.UNDER_WAY or meeting.starts_at <= m.now())), "spent": spent(db, meeting.id), "status": ai.status if ai else None, "error": ai.error if ai else None, "reviewed_at": ai.updated_at if ai else None,
+        "ended": bool(plan and (plan.state in hearings.UNDER_WAY or meeting.starts_at <= m.now())), "spent": spent(db, meeting.id), "approved_reads": bool(row.summary.get("reads")) if row else None, "requests": _requests(db, meeting.id), "names": subject(db, meeting.matter_id, plan) if meeting.matter_id and ctx.is_owner else [], "status": ai.status if ai else None, "error": ai.error if ai else None, "reviewed_at": ai.updated_at if ai else None,
         "model": db.scalar(select(m.AiRun.model).where(m.AiRun.ai_job_id == ai.id).limit(1)) if ai else None, "held_back": ai.target.get("held_back", 0) if ai else 0, "left_out": ai.target.get("left_out", 0) if ai else 0, "suggested": ai.target.get("suggested", 0) if ai else 0,
         "summary": content.get("summary") or None, "points": points, "warnings": out.warnings if out else [], "citations": citations.listing(db, meeting.matter_id, wanted) if meeting.matter_id else {},
-        "sent": ai.redacted_context if ai and ctx.is_owner else None, "most": s.claude_max_cost,
+        "sent": ai.redacted_context if ai and ctx.is_owner else None, "most": most(s),
     }  # fmt: skip
+
+
+def _requests(db: Session, meeting_id: uuid.UUID) -> int:
+    A = m.AiJob
+    return db.scalar(select(func.count()).select_from(A).where(A.task.in_(TASKS[1:]), A.target["meeting_id"].astext == str(meeting_id), A.status.in_(("running", "completed")))) or 0
 
 
 def _ids(x: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(c["citation_id"] for c in x["citations"]))
 
 
-def offer(ctx: Ctx, client_id: uuid.UUID | None = None) -> dict[str, Any]:
+def offer(ctx: Ctx, client_id: uuid.UUID | None = None, matter_id: uuid.UUID | None = None) -> dict[str, Any]:
     """What confirming a hearing would approve, in the words that the screen shows."""
     s = hearing_settings.load(ctx.db)
     reason = unavailable(ctx.db, client_id) if ctx.is_owner else "Only the owner can approve this"
-    return {"switched_on": s.claude_review, "available": reason is None, "reason": reason, "most": s.claude_max_cost, "sensitive": s.claude_health, "sends": SENDS}
+    full = s.engine == "claude"
+    return {"switched_on": s.claude_review or full, "available": reason is None, "reason": reason, "most": most(s), "sensitive": full or s.claude_health, "sends": FULL if full else SENDS, "reads": full, "names": subject(ctx.db, matter_id) if matter_id and ctx.is_owner else []}

@@ -21,7 +21,7 @@ from ..context import Ctx
 from ..errors import conflict, invalid
 from ..events import emit
 from ..jobs import Defer, enqueue, heartbeat, job, notify
-from . import analysis, folders, hearing_settings, meetings, register, scripts
+from . import analysis, folders, hearing_reader, hearing_settings, meetings, register, scripts
 
 AHEAD = timedelta(days=14)
 CHAIRS = {"hearing": "hearing_chair", "appeal": "appeal_chair"}  # The meeting type, and the appointment that makes the user its chair.
@@ -294,7 +294,7 @@ def _waiting(db: Session, matter_id: uuid.UUID, s: hearing_settings.HearingSetti
     pending = sum(1 for d in register.documents(db, matter_id) if d.version and d.why_not() in ("not read", "not scanned") and d.version.scan_status != "infected" and d.version.extraction_status in ("pending", "processing"))
     if pending:
         out.append(f"{pending} files are still being read")
-    if s.analyse_documents and s.use_local_ai:
+    if analysis.wanted(db, matter_id):
         A = m.DocumentAnalysis
         n = db.scalar(select(func.count()).select_from(A).where(A.matter_id == matter_id, A.status.in_(("waiting", "running")), A.source_version_id.in_({d.version.id for d in docs if d.version})))
         if n:
@@ -333,16 +333,17 @@ def prepare(db: Session, row: m.Job) -> dict[str, Any]:
     if run.status == "reading":
         if run.matter_id:
             register.refresh(db, run.matter_id)
-            if s.analyse_documents and s.use_local_ai:
+            if analysis.wanted(db, run.matter_id):
                 analysis.plan_all(db, run.matter_id, "interactive")  # Each version is only read once, however often this asks.
         waiting = _waiting(db, run.matter_id, s) if run.matter_id else []
-        if waiting and local.ready(db) is not None:  # Nothing to gain from waiting for a model that is not there.
+        why = hearing_reader.Reader(db, run.matter_id, meeting.id).why_not(db) if run.matter_id else None
+        if waiting and why is not None:  # Nothing to gain from waiting for a model that is not there.
             waiting = [x for x in waiting if "analysed" not in x]
         if waiting and now < run.deadline:
             _pause(db, meeting, run, waiting[0], 10)
         run.status = "writing"
         run.unresolved = waiting
-        if s.use_local_ai and run.matter_id and local.ready(db) is None:
+        if run.matter_id and why is None:
             enqueue(db, "hearing.write", {"run_id": str(run.id)}, client_id=run.client_id, matter_id=run.matter_id, priority="interactive", idempotency_key=f"write:{run.id}")
             _pause(db, meeting, run, "Writing the script", 15)
     # The model has its own worker. When it does not answer in time, a script made without it is published here.
@@ -352,7 +353,7 @@ def prepare(db: Session, row: m.Job) -> dict[str, Any]:
         limit = min(limit, max(run.deadline, meeting.starts_at - timedelta(minutes=10)))
     if writer is not None and writer.status in ("queued", "running") and now < limit:
         _pause(db, meeting, run, "Writing the script", 15)
-    return write_script(db, row, run, None, "The local model was not available, so the questions come only from what is recorded in the case" if s.use_local_ai else "Local AI is switched off in Settings")
+    return write_script(db, row, run, None, "Neither Claude nor the local model was available, so the questions come only from what is recorded in the case" if s.engine == "claude" else "The local model was not available, so the questions come only from what is recorded in the case" if s.use_local_ai else "Local AI is switched off in Settings")
 
 
 def _pause(db: Session, meeting: m.Meeting, run: m.PreparationRun, why: str, after: float) -> None:
@@ -386,13 +387,16 @@ def write(db: Session, row: m.Job) -> dict[str, Any]:
     if run is None or run.status not in ("writing", "incomplete"):
         return {"skipped": run.status if run else "missing"}
     try:
-        return write_script(db, row, run, local.choose(db), None)
+        who = hearing_reader.Reader(db, run.matter_id, run.meeting_id)
+        if why := who.why_not(db):
+            return {"unavailable": why}
+        return write_script(db, row, run, who, None)
     except local.NotReady as exc:
         db.rollback()
         return {"unavailable": str(exc)}  # The preparation sees that this ended, and publishes a script without the model.
 
 
-def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: m.AiModel | None, without: str | None) -> dict[str, Any]:
+def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: hearing_reader.Reader | None, without: str | None) -> dict[str, Any]:
     """Write from one exact set of versions, then publish only if that set and the hearing are still what they were."""
     run_id, meeting = run.id, db.get(m.Meeting, run.meeting_id)
     assert meeting is not None

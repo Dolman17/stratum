@@ -11,6 +11,7 @@ import { Panes } from "@/ui/panes";
 import { Claims, newest } from "@/ui/source";
 
 const MODES = [["hr_adviser", "HR adviser"], ["investigator", "Investigator"], ["hearing_assistant", "Hearing assistant"], ["drafter", "Drafter"], ["critical_reviewer", "Critical reviewer"], ["settlement_assistant", "Settlement assistant"], ["legal_researcher", "Legal researcher"], ["personal_assistant", "Personal assistant"]] as const;
+const BY_ITSELF = [["hearing_read", "Read documents for a hearing"], ["hearing_script", "Write questions for a hearing"], ["hearing_review", "Review a hearing"]];
 const TASKS = [["answer", "Answer a question"], ["draft", "Draft text"], ["critical_review", "Challenge my reasoning"], ["consistency_review", "Find contradictions"], ["chronology", "Suggest a chronology"], ["matrix", "Compare evidence"]] as const;
 
 export function Workbench() {
@@ -83,7 +84,7 @@ function Job({ d }: { d: Full }) {
   const omitted = j.omitted as (string | { label?: string; reason?: string })[];
   return (
     <>
-      <PageHead title={TASKS.find((t) => t[0] === j.task)?.[1] ?? label(j.task)} sub={<span className="flex flex-wrap gap-x-4"><Status value={j.status} /><span>{MODES.find((m) => m[0] === j.mode)?.[1]}</span><span>{dateTime(j.created_at)}</span></span>} />
+      <PageHead title={[...TASKS, ...BY_ITSELF].find((t) => t[0] === j.task)?.[1] ?? label(j.task)} sub={<span className="flex flex-wrap gap-x-4"><Status value={j.status} /><span>{MODES.find((m) => m[0] === j.mode)?.[1]}</span><span>{dateTime(j.created_at)}</span></span>} />
       <div className="max-w-4xl px-6 pb-8">
         <p className="mb-4 max-w-[72ch] whitespace-pre-wrap">{j.instruction}</p>
         {j.error && <div className="mb-4"><Note bad>{j.error}</Note></div>}
@@ -103,7 +104,7 @@ function Job({ d }: { d: Full }) {
         {canWrite && ["draft", "awaiting_approval", "queued", "awaiting_import"].includes(j.status) && <div className="mt-4"><Act kind="quiet" run={() => post("/ai/jobs/{id}/cancel", { id: j.id })} done="Request cancelled">Cancel request</Act></div>}
         {omitted.length > 0 && <div className="my-4"><Note>Some text was left out: {omitted.map((o) => (typeof o === "string" ? o : [o.label, o.reason].filter(Boolean).join(": "))).join("; ")}</Note></div>}
         {d.output && <Output d={d} o={d.output} />}
-        {d.runs.length > 0 && <Section title="How it was made"><div className="overflow-x-auto"><table className="table min-w-[560px]"><thead><tr><th scope="col">Model</th><th scope="col">Result</th><th scope="col">Tokens in, out</th><th scope="col">Time</th><th scope="col">Cost</th></tr></thead><tbody>{d.runs.map((r) => <tr key={r.id}><td>{r.model}<span className="block text-muted">{label(r.provider)}, instructions {r.prompt_version}</span></td><td><Status value={r.status} />{r.error && <span className="block text-bad">{r.error}</span>}</td><td className="font-mono">{r.input_tokens}, {r.output_tokens}</td><td className="font-mono">{(r.latency_ms / 1000).toFixed(1)} s</td><td className="font-mono">{Number(r.cost) ? money(r.cost) : "None"}</td></tr>)}</tbody></table></div>{j.route_reason && <p className="mt-2 text-muted">{j.route_reason}</p>}</Section>}
+        {d.runs.length > 0 && <Section title="How it was made"><div className="overflow-x-auto" tabIndex={0} role="region" aria-label="How it was made"><table className="table min-w-[560px]"><thead><tr><th scope="col">Model</th><th scope="col">Result</th><th scope="col">Tokens in, out</th><th scope="col">Time</th><th scope="col">Cost</th></tr></thead><tbody>{d.runs.map((r) => <tr key={r.id}><td>{r.model}<span className="block text-muted">{label(r.provider)}, instructions {r.prompt_version}</span></td><td><Status value={r.status} />{r.error && <span className="block text-bad">{r.error}</span>}</td><td className="font-mono">{r.input_tokens}, {r.output_tokens}</td><td className="font-mono">{(r.latency_ms / 1000).toFixed(1)} s</td><td className="font-mono">{Number(r.cost) ? money(r.cost) : "None"}</td></tr>)}</tbody></table></div>{j.route_reason && <p className="mt-2 text-muted">{j.route_reason}</p>}</Section>}
       </div>
     </>
   );

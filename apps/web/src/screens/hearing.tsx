@@ -5,7 +5,7 @@ import { ApiError, get, patch, post, put, type S } from "@/lib/api";
 import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
 import { desktop } from "@/lib/desktop";
 import { date, dateTime, label, plural, time } from "@/lib/format";
-import { ClaudeReview, ClaudeTerms, useClaude } from "./hearing-claude";
+import { ApproveClaude, ClaudeReview, ClaudeTerms, NAMES, useClaude } from "./hearing-claude";
 import { Cites, EvidenceDialog, type Cite } from "@/ui/evidence";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Empty, Facts, Load, Note, Section, Status } from "@/ui/kit";
@@ -39,11 +39,11 @@ export function OpenPanel({ id }: { id: string }) {
 // --- Who chairs, and when it is prepared ---------------------------------------------------------------------------
 export function HearingSetup({ m, open }: Of) {
   const q = useHearing(m.id);
-  const claude = useClaude(m.client_id);
+  const claude = useClaude(m.client_id, m.matter_id);
   const offered = !!claude?.available && !!m.matter_id;
   const change = (v: object) => patch("/meetings/{id}/hearing", { id: m.id }, v, q.data?.version ?? undefined);
   const confirm = offered && claude ? (
-    <div className="flex flex-col gap-2"><ClaudeTerms offer={claude} /><div className="flex flex-wrap gap-2"><Act kind="primary" run={() => change({ chair: "me", claude: true })} done="Confirmed, with Claude's review">Yes, I chair it</Act><Act run={() => change({ chair: "me" })} done="Confirmed, without Claude">Yes, but without Claude</Act></div></div>
+    <ApproveClaude offer={claude} text="Yes, I chair it" run={(v) => change({ chair: "me", ...v })}><Act run={() => change({ chair: "me" })} done="Confirmed, without Claude">Yes, but without Claude</Act></ApproveClaude>
   ) : <Act kind="primary" run={() => change({ chair: "me" })} done="Confirmed">Yes, I chair it</Act>;
   return (
     <Section title="Hearing preparation" action={open && q.data && q.data.state !== "not_set_up" && <>
@@ -102,15 +102,15 @@ export function Hearings() {
 const decide = async (id: string, v: object) => patch("/meetings/{id}/hearing", { id }, v, (await get("/meetings/{id}/hearing", { id })).version ?? undefined);
 function ConfirmHearing({ x }: { x: S["Candidate"] }) {
   const needs = [...(x.client_id ? [] : [{ name: "client_id", label: "Client", type: "client" as const, required: true }]), ...(x.matter_id ? [] : [{ name: "matter_id", label: "Case", type: "matter" as const, required: true }])];
-  const claude = useClaude(x.client_id);
-  return <FormBtn kind="primary" text="Yes, I chair it" aria-label={`Yes, I chair it: ${x.title}`} title={x.title} action="Confirm" done="Confirmed. Preparation follows your settings" initial={{ client_id: x.client_id, hearing_type: "disciplinary", claude: true }} intro="Stratum prepares a script from the documents of this one case. Nothing is written to your calendar."
-    fields={[...needs, { name: "hearing_type", label: "Kind of hearing", options: HEARING_TYPES, required: true }, ...(claude?.available ? [{ name: "claude", label: "Let Claude review this hearing too", type: "check" as const, hint: <ClaudeTerms offer={claude} /> }] : [])]}
-    save={async ({ hearing_type, claude: wanted, client_id, matter_id }) => {
+  const claude = useClaude(x.client_id, x.matter_id);
+  return <FormBtn kind="primary" text="Yes, I chair it" aria-label={`Yes, I chair it: ${x.title}`} title={x.title} action="Confirm" done="Confirmed. Preparation follows your settings" initial={{ client_id: x.client_id, hearing_type: "disciplinary", claude: true, claude_names: claude?.names ?? [] }} intro="Stratum prepares a script from the documents of this one case. Nothing is written to your calendar."
+    fields={[...needs, { name: "hearing_type", label: "Kind of hearing", options: HEARING_TYPES, required: true }, ...(claude?.available ? [{ name: "claude", label: claude.reads ? "Let Claude prepare this hearing" : "Let Claude review this hearing too", type: "check" as const, hint: <ClaudeTerms offer={claude} /> }, { ...NAMES, when: (v: { claude?: boolean }) => !!v.claude }] : [])]}
+    save={async ({ hearing_type, claude: wanted, claude_names, client_id, matter_id }) => {
       let id = x.meeting_id;
       const scope = { client_id: client_id ?? x.client_id, matter_id: matter_id ?? x.matter_id };
       if (!id) id = (await post("/calendar-events/{id}/meeting", { id: x.event_id! }, { ...scope, meeting_type: hearing_type === "appeal" ? "appeal" : "hearing" } as never)).id;
       else if (needs.length) await patch("/meetings/{id}", { id }, scope as never, (await get("/meetings/{id}", { id })).version);
-      await decide(id, { chair: "me", hearing_type, ...(claude?.available && wanted ? { claude: true } : {}) });
+      await decide(id, { chair: "me", hearing_type, ...(claude?.available && wanted ? { claude: true, claude_names } : {}) });
     }} />;
 }
 

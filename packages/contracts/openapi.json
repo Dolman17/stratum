@@ -6412,6 +6412,17 @@
       "title": "Most",
       "type": "string"
      },
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "reads": {
+      "title": "Reads",
+      "type": "boolean"
+     },
      "reason": {
       "anyOf": [
        {
@@ -6442,7 +6453,9 @@
      "reason",
      "most",
      "sensitive",
-     "sends"
+     "sends",
+     "reads",
+     "names"
     ],
     "title": "ClaudeOffer",
     "type": "object"
@@ -6510,6 +6523,17 @@
       ],
       "title": "Approved Most"
      },
+     "approved_reads": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approved Reads"
+     },
      "approved_sensitive": {
       "anyOf": [
        {
@@ -6570,12 +6594,23 @@
       "title": "Most",
       "type": "string"
      },
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
      "points": {
       "items": {
        "$ref": "#/components/schemas/ClaudePoint"
       },
       "title": "Points",
       "type": "array"
+     },
+     "reads": {
+      "title": "Reads",
+      "type": "boolean"
      },
      "reason": {
       "anyOf": [
@@ -6587,6 +6622,10 @@
        }
       ],
       "title": "Reason"
+     },
+     "requests": {
+      "title": "Requests",
+      "type": "integer"
      },
      "reviewed_at": {
       "anyOf": [
@@ -6668,11 +6707,15 @@
      "most",
      "sensitive",
      "sends",
+     "reads",
+     "names",
      "approved_at",
      "approved_most",
      "approved_sensitive",
+     "approved_reads",
      "ended",
      "spent",
+     "requests",
      "status",
      "error",
      "reviewed_at",
@@ -14057,6 +14100,23 @@
       ],
       "title": "Claude"
      },
+     "claude_names": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 200,
+         "minLength": 2,
+         "type": "string"
+        },
+        "maxItems": 20,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Claude Names"
+     },
      "hearing_type": {
       "anyOf": [
        {
@@ -14347,6 +14407,20 @@
       "title": "Analyse Documents",
       "type": "boolean"
      },
+     "claude_full_max_cost": {
+      "anyOf": [
+       {
+        "maximum": 20.0,
+        "minimum": 0.01,
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "default": "1.00",
+      "title": "Claude Full Max Cost"
+     },
      "claude_health": {
       "default": false,
       "title": "Claude Health",
@@ -14380,6 +14454,15 @@
       "default": true,
       "title": "Detect Transcripts",
       "type": "boolean"
+     },
+     "engine": {
+      "default": "local",
+      "enum": [
+       "local",
+       "claude"
+      ],
+      "title": "Engine",
+      "type": "string"
      },
      "folder_exclusions": {
       "items": {
@@ -14457,6 +14540,11 @@
       "title": "Analyse Documents",
       "type": "boolean"
      },
+     "claude_full_max_cost": {
+      "default": "1.00",
+      "title": "Claude Full Max Cost",
+      "type": "string"
+     },
      "claude_health": {
       "default": false,
       "title": "Claude Health",
@@ -14481,6 +14569,15 @@
       "default": true,
       "title": "Detect Transcripts",
       "type": "boolean"
+     },
+     "engine": {
+      "default": "local",
+      "enum": [
+       "local",
+       "claude"
+      ],
+      "title": "Engine",
+      "type": "string"
      },
      "folder_exclusions": {
       "items": {
@@ -55031,6 +55128,23 @@
        ],
        "title": "Client Id"
       }
+     },
+     {
+      "in": "query",
+      "name": "matter_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Matter Id"
+      }
      }
     ],
     "responses": {
@@ -60242,7 +60356,7 @@
   },
   "/api/v1/matters/{id}/analyse": {
    "post": {
-    "description": "Read every document that was not read yet, with the model on this server only.",
+    "description": "Read every document that was not read yet: with the model on this server, or with Claude when that was approved with a hearing of this case.",
     "operationId": "analyse_api_v1_matters__id__analyse_post",
     "parameters": [
      {

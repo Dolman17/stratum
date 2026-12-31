@@ -93,11 +93,12 @@ def texts(script):
 
 
 # --- When -------------------------------------------------------------------------------------------------------------
+# Far ahead, because a hearing in the past is not prepared. The clocks change on the same days as in 2027.
 @pytest.mark.parametrize(("start", "due"), [
-    (datetime(2026, 12, 31, 10, 30, tzinfo=UTC), datetime(2026, 12, 31, 4, 30, tzinfo=UTC)),  # 10:30 and 04:30 in London.
-    (datetime(2027, 3, 28, 9, 0, tzinfo=UTC), datetime(2027, 3, 28, 3, 0, tzinfo=UTC)),  # The clocks go forward at 01:00: 10:00 BST, prepared at 04:00 BST.
-    (datetime(2027, 3, 28, 5, 0, tzinfo=UTC), datetime(2027, 3, 27, 23, 0, tzinfo=UTC)),  # 06:00 BST, prepared at 23:00 GMT the evening before: six hours, not seven.
-    (datetime(2027, 10, 31, 5, 0, tzinfo=UTC), datetime(2027, 10, 30, 23, 0, tzinfo=UTC)),  # The clocks go back: 05:00 GMT, prepared at 00:00 BST.
+    (datetime(2032, 12, 31, 10, 30, tzinfo=UTC), datetime(2032, 12, 31, 4, 30, tzinfo=UTC)),  # 10:30 and 04:30 in London.
+    (datetime(2032, 3, 28, 9, 0, tzinfo=UTC), datetime(2032, 3, 28, 3, 0, tzinfo=UTC)),  # The clocks go forward at 01:00: 10:00 BST, prepared at 04:00 BST.
+    (datetime(2032, 3, 28, 5, 0, tzinfo=UTC), datetime(2032, 3, 27, 23, 0, tzinfo=UTC)),  # 06:00 BST, prepared at 23:00 GMT the evening before: six hours, not seven.
+    (datetime(2032, 10, 31, 5, 0, tzinfo=UTC), datetime(2032, 10, 30, 23, 0, tzinfo=UTC)),  # The clocks go back: 05:00 GMT, prepared at 00:00 BST.
 ])  # fmt: skip
 def test_six_elapsed_hours_before_also_when_the_clocks_change(case, start, due):
     x = case.meeting(start)

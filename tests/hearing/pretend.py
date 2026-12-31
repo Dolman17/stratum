@@ -52,14 +52,11 @@ def papers() -> dict[str, bytes]:
     return {"Statements/Statement J Marsh.docx": save(d), "Policies/Stock policy.docx": save(p), "Evidence/Gate log scan.pdf": scan.getvalue(), "Evidence/Rota.xlsx": save(b), "Evidence/Photo original.raw": b"\0\1\2 not a file that can be read"}
 
 
-def providers() -> None:
-    from fake_dropbox import FakeDropbox
+def rules():
+    """What both pretend models find and ask."""
     from fake_reader import Reader
 
-    box, reader, on = FakeDropbox(), Reader(), {"ai": True}
-    for name, data in papers().items():
-        box.put(f"{CASE}/{name}", data)
-    box.put("/HR/Alder Mill/Other case/Unrelated statement.txt", b"UNRELATED SECRET about somebody else.")
+    reader = Reader()
     reader.types = {"Statement": "statement", "policy": "policy"}
     reader.items = [
         {"kind": "supporting", "quote": "I saw two pallets leave the yard at 18:40", "about": "Released two pallets of stock without a delivery note", "who": "J Marsh"},
@@ -71,6 +68,16 @@ def providers() -> None:
     reader.conflicts = [("I saw two pallets leave the yard at 18:40", "one pallet left with a signed delivery note", "How do you explain the difference?")]
     reader.answers = [{"quote": "one pallet left with a signed delivery note", "text": "The gate log records one pallet with a signed note"}]
     reader.matches = [{"about": "What can you tell me about the gate", "status": "asked", "asked": ["1:6"], "answer": ["1:7"]}]
+    return reader
+
+
+def providers() -> None:
+    from fake_dropbox import FakeDropbox
+
+    box, reader, on = FakeDropbox(), rules(), {"ai": True}
+    for name, data in papers().items():
+        box.put(f"{CASE}/{name}", data)
+    box.put("/HR/Alder Mill/Other case/Unrelated statement.txt", b"UNRELATED SECRET about somebody else.")
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -140,7 +147,14 @@ def use_pretend_claude() -> None:
 
     get_settings().anthropic_api_key = SecretStr("pretend")
 
+    from stratum.services.hearing_reader import MATERIAL, STAND_INS
+
+    reader = rules()
+
     def call(provider, model, system, user, limit, client=None):
+        if MATERIAL in user:  # Reading a document, or writing the questions.
+            data = reader({"messages": [{"content": user.split(STAND_INS)[0]}, {"content": user}]})
+            return {"text": json.dumps(data), "input_tokens": 1500, "output_tokens": 300, "latency_ms": 5, "refused": False, "truncated": False}
         found = [(a, t) for a, title, t in re.findall(r'<source id="(S\d+)" title="([^"]*)">\n(.*?)\n</source>', user, re.S) if not title.startswith("Context")]
         cite = [{"ref": a, "quote": t} for a, t in found]
         log = next((c for c in cite if "signed delivery note" in c["quote"] and "one pallet" in c["quote"]), cite[0])

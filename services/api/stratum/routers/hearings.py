@@ -25,6 +25,7 @@ from ..services import (
     citations,
     folders,
     hearing_claude,
+    hearing_reader,
     hearing_records,
     hearing_settings,
     hearings,
@@ -345,7 +346,7 @@ class RegisterOut(BaseModel):
     rows: list[RegisterRow]
     coverage: CoverageOut
     policy_warnings: list[str]
-    local_ai: str | None  # Why the local model cannot be used now.
+    local_ai: str | None  # Why neither the local model nor Claude can read now.
 
 
 @router.get("/matters/{id}/register", response_model=RegisterOut, tags=["register"])
@@ -353,7 +354,7 @@ def get_register(id: uuid.UUID, ctx: Context):
     _case(ctx, id)
     if register.refresh(ctx.db, id):
         ctx.db.commit()
-    return {"rows": register.rows(ctx, id), "coverage": register.coverage(ctx.db, id), "policy_warnings": register.policy_warnings(ctx.db, id), "local_ai": local.ready(ctx.db)}
+    return {"rows": register.rows(ctx, id), "coverage": register.coverage(ctx.db, id), "policy_warnings": register.policy_warnings(ctx.db, id), "local_ai": hearing_reader.Reader(ctx.db, id).why_not(ctx.db)}
 
 
 class RegisterChange(Strict):
@@ -412,11 +413,12 @@ class Queued(BaseModel):
 
 @router.post("/matters/{id}/analyse", response_model=Queued, status_code=202, tags=["register"])
 def analyse(id: uuid.UUID, ctx: Context):
-    """Read every document that was not read yet, with the model on this server only."""
+    """Read every document that was not read yet: with the model on this server, or with Claude when that was approved with a hearing of this case."""
     matter = _case(ctx, id, write=True)
-    if reason := local.ready(ctx.db):
+    who = hearing_reader.Reader(ctx.db, id)
+    if not who.claude and (reason := local.ready(ctx.db)):
         raise ApiError(503, "local_ai_unavailable", reason)
-    if not hearing_settings.load(ctx.db).use_local_ai:
+    if not who.claude and not who.may:
         raise conflict("switched_off", "Local AI is switched off in Settings, Meetings and hearings")
     n = analysis.plan_all(ctx.db, id, "interactive")
     ctx.audit("case.analyse", matter, details={"documents": n})
@@ -640,6 +642,8 @@ class ClaudeOffer(BaseModel):
     most: Decimal
     sensitive: bool
     sends: str
+    reads: bool  # Claude reads the documents and writes the script, and not only reviews quotations.
+    names: list[str]  # What the person the hearing is about is called. Kept out of everything that is sent.
 
 
 class ClaudePoint(BaseModel):
@@ -653,8 +657,10 @@ class ClaudeReview(ClaudeOffer):
     approved_at: datetime | None
     approved_most: Decimal | None
     approved_sensitive: bool | None
+    approved_reads: bool | None
     ended: bool
     spent: Decimal
+    requests: int  # How often Claude read a part of a document or wrote questions for this hearing.
     status: str | None
     error: str | None
     reviewed_at: datetime | None
@@ -670,10 +676,12 @@ class ClaudeReview(ClaudeOffer):
 
 
 @router.get("/hearings/claude", response_model=ClaudeOffer, tags=["hearings"])
-def claude_offer(ctx: Context, client_id: uuid.UUID | None = None):
+def claude_offer(ctx: Context, client_id: uuid.UUID | None = None, matter_id: uuid.UUID | None = None):
     if client_id:
         ctx.client(client_id)
-    return hearing_claude.offer(ctx, client_id)
+    if matter_id:
+        ctx.get(m.Matter, matter_id)
+    return hearing_claude.offer(ctx, client_id, matter_id)
 
 
 @router.get("/meetings/{id}/hearing/claude", response_model=ClaudeReview, tags=["hearings"])
@@ -693,6 +701,7 @@ class HearingChange(Strict):
     automation: Literal["default", "on", "off"] | None = None
     lead_minutes: int | None = Field(None, ge=30, le=4320)
     claude: bool | None = None  # True approves Claude's review of this one hearing, on the terms of the offer. False withdraws it.
+    claude_names: list[Annotated[str, Field(min_length=2, max_length=200)]] | None = Field(None, max_length=20)  # Every name of the person the hearing is about.
 
 
 @router.patch("/meetings/{id}/hearing", response_model=HearingOut, tags=["hearings"])
@@ -710,6 +719,8 @@ def change_hearing(id: uuid.UUID, body: HearingChange, ctx: Context, if_match: I
         plan.automation = changes["automation"]
     if "lead_minutes" in changes:
         plan.lead_minutes = changes["lead_minutes"]
+    if "claude_names" in changes:
+        plan.claude_names = [x.strip() for x in changes["claude_names"] or []] or None
     if changes.get("claude") is False or plan.chair != "me":
         hearing_claude.withdraw(ctx, plan)
     elif changes.get("claude"):
