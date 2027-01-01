@@ -3647,6 +3647,26 @@ export interface paths {
         patch: operations["update_matters"];
         trace?: never;
     };
+    "/api/v1/matters/{id}/ai-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Progress
+         * @description How far the AI has got with this case, and what it is waiting for.
+         */
+        get: operations["ai_progress_api_v1_matters__id__ai_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matters/{id}/analyse": {
         parameters: {
             query?: never;
@@ -13966,6 +13986,37 @@ export interface components {
             note?: string | null;
             /** State */
             state?: ("open" | "covered" | "skipped" | "flagged") | null;
+        };
+        /** ProgressItem */
+        ProgressItem: {
+            /** Detail */
+            detail: string | null;
+            /** Key */
+            key: string;
+            /** Meeting Id */
+            meeting_id: string | null;
+            /** Minutes Left */
+            minutes_left: number | null;
+            /** Percent */
+            percent: number | null;
+            /** Since */
+            since: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "waiting" | "stopped" | "failed" | "done";
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /** ProgressOut */
+        ProgressOut: {
+            /** Active */
+            active: boolean;
+            /** Items */
+            items: components["schemas"]["ProgressItem"][];
         };
         /** ProposalDecision */
         ProposalDecision: {
@@ -39486,6 +39537,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatterOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ai_progress_api_v1_matters__id__ai_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressOut"];
                 };
             };
             /** @description Unauthorized */

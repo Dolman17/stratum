@@ -5,6 +5,7 @@ import { ApiError, get, patch, post, put, type S } from "@/lib/api";
 import { explain, useAct, useClients, useGet, useSession, useToast } from "@/lib/data";
 import { desktop } from "@/lib/desktop";
 import { date, dateTime, label, plural, time } from "@/lib/format";
+import { AiProgress } from "./ai-progress";
 import { ApproveClaude, ClaudeReview, ClaudeTerms, NAMES, useClaude } from "./hearing-claude";
 import { Cites, EvidenceDialog, type Cite } from "@/ui/evidence";
 import { Field, FormBtn } from "@/ui/form";
@@ -65,6 +66,7 @@ export function HearingSetup({ m, open }: Of) {
             ["Prepared", h.state === "scheduled" && h.prepare_at ? `On ${dateTime(h.prepare_at)} London time${there(h.prepare_at, h.timezone)}` : h.run?.finished_at ? dateTime(h.run.finished_at) : null], !!h.continues_id && ["Continues", <Link key="c" to={`/meetings/${h.continues_id}`}>The earlier session</Link>]]} />
           {!m.matter_id && <Note>Choose the case first, with Edit above. The script is made from that case only.</Note>}
           {h.chair === "undecided" && open && <div className="flex flex-col gap-2"><span>Do you chair this hearing?</span><div className="flex flex-wrap items-center gap-2">{confirm}<Act run={() => change({ chair: "someone_else" })} done="Saved">No</Act></div></div>}
+          {h.chair === "me" && m.matter_id && <AiProgress matterId={m.matter_id} meetingId={m.id} />}
           {h.run && <Preparation run={h.run} />}
           {h.chair === "me" && m.matter_id && <ClaudeReview m={m} open={open} change={change} />}
         </div>

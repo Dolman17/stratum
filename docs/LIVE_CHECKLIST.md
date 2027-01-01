@@ -59,6 +59,7 @@ Use a made-up case and a test folder in Dropbox. The steps are in [HEARING_PANEL
 - [ ] In the AI workbench, search the exact text of ten of those requests for the person's first name, last name and nickname. None is there
 - [ ] In a made-up case with two versions and a copy of one policy, the register names the version that applied, gives the right reason, and the script quotes only that one
 - [ ] Quotations in the script show the real name, and each opens the right passage
+- [ ] After **Analyse what is left** the progress bar appears by itself and moves. Compare its estimate with the real time
 
 ## Microsoft Teams
 - [ ] Transcript from a meeting that you organised, with administrator consent

@@ -409,7 +409,7 @@ def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: hearing_
     matter = db.get(m.Matter, run.matter_id) if run.matter_id else None
     docs = policies.for_script(db, matter.id) if matter else []
     mark = inputs(db, matter.id, docs) if matter else None
-    b = scripts.Builder(db, meeting, matter, plan.hearing_type, docs, beat=lambda: heartbeat(db, row), holder=f"job:{row.id}")
+    b = scripts.Builder(db, meeting, matter, plan.hearing_type, docs, beat=lambda **at: heartbeat(db, row, **at), holder=f"job:{row.id}")
     content = b.build(model)
     if plan.continues_id:
         content["sections"].insert(0, _recap(db, plan.continues_id))

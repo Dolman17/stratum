@@ -6,6 +6,7 @@ import io
 import json
 import sys
 import threading
+import time
 import uuid
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -74,7 +75,7 @@ def rules():
 def providers() -> None:
     from fake_dropbox import FakeDropbox
 
-    box, reader, on = FakeDropbox(), rules(), {"ai": True}
+    box, reader, on = FakeDropbox(), rules(), {"ai": True, "seconds": 0}
     for name, data in papers().items():
         box.put(f"{CASE}/{name}", data)
     box.put("/HR/Alder Mill/Other case/Unrelated statement.txt", b"UNRELATED SECRET about somebody else.")
@@ -101,6 +102,8 @@ def providers() -> None:
 
         def do_POST(self) -> None:
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            if self.path == "/api/chat":
+                time.sleep(on["seconds"])  # A real model takes its time, and the progress can only be seen then.
             with lock:
                 if self.path.startswith("/2/"):
                     reply = box(httpx.Request("POST", f"https://api.dropboxapi.com{self.path}", content=raw, headers={k: v for k, v in self.headers.items() if k.lower().startswith("dropbox")}))
@@ -111,6 +114,9 @@ def providers() -> None:
                     return self._json({})
                 if self.path == "/control/ai":
                     on["ai"] = body["on"]
+                    return self._json({})
+                if self.path == "/control/slow":
+                    on["seconds"] = body["seconds"]
                     return self._json({})
                 if not on["ai"]:
                     return self._json({"error": "stopped"}, 503)

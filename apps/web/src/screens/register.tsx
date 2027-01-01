@@ -7,6 +7,7 @@ import { EvidenceDialog } from "@/ui/evidence";
 import { Field, FormBtn } from "@/ui/form";
 import { Act, Btn, Dialog, Empty, Load, Note, Section, Status } from "@/ui/kit";
 import { SourcePreview } from "@/ui/source";
+import { AiProgress } from "./ai-progress";
 
 type Row = S["RegisterRow"];
 const CLASSES = ["unclassified", "statement", "correspondence", "policy", "template", "record", "report", "outcome", "appeal_grounds", "transcript", "media", "other"] as const;
@@ -20,7 +21,8 @@ export function Register({ matterId, open }: { matterId: string; open: boolean }
   const [filter, setFilter] = useState("");
   const [find, setFind] = useState("");
   return (
-    <Section title="Document register" action={open && <Act disabled={!!q.data?.local_ai} run={() => post("/matters/{id}/analyse", { id: matterId })} done="The local model is reading the documents that are left">Analyse what is left</Act>}>
+    <Section title="Document register" action={open && <Act disabled={!!q.data?.local_ai} run={() => post("/matters/{id}/analyse", { id: matterId })} done="Reading what is left. Its progress is shown below">Analyse what is left</Act>}>
+      <AiProgress matterId={matterId} />
       <Load q={q}>{(r) => {
         const rows = r.rows.filter((x) => (!filter || x.status === filter) && (!find || `${x.reference} ${x.title} ${x.path ?? ""}`.toLowerCase().includes(find.toLowerCase())));
         return (

@@ -31,6 +31,7 @@ from ..services import (
     hearings,
     ingestion,
     policies,
+    progress,
     register,
     scripts,
     transcript_intake,
@@ -463,6 +464,30 @@ def analyse(id: uuid.UUID, ctx: Context):
     ctx.audit("case.analyse", matter, details={"documents": n})
     ctx.db.commit()
     return {"queued": n}
+
+
+class ProgressItem(BaseModel):
+    key: str
+    title: str
+    state: Literal["running", "waiting", "stopped", "failed", "done"]
+    text: str
+    percent: int | None  # Empty when the step cannot be measured.
+    detail: str | None
+    since: datetime | None  # When the present part began.
+    minutes_left: int | None  # Only after a part of the same work was timed.
+    meeting_id: uuid.UUID | None
+
+
+class ProgressOut(BaseModel):
+    active: bool
+    items: list[ProgressItem]
+
+
+@router.get("/matters/{id}/ai-progress", response_model=ProgressOut, tags=["register"])
+def ai_progress(id: uuid.UUID, ctx: Context):
+    """How far the AI has got with this case, and what it is waiting for."""
+    _case(ctx, id)
+    return progress.of_case(ctx.db, id)
 
 
 @router.post("/matters/{id}/policies/check", response_model=Queued, status_code=202, tags=["register"])
