@@ -27,12 +27,12 @@ from ..crypto import canonical_hash, encrypt_json
 from ..errors import ApiError, conflict, invalid
 from ..events import emit
 from ..jobs import Permanent, enqueue, job
-from . import analysis, citations, hearing_settings, hearings, register, scripts, search
+from . import analysis, citations, hearing_settings, hearings, policies, scripts, search
 from .ops import governance_signed_off
 
 ACTION = "hearing.claude"
 PROVIDER = "anthropic"
-TASKS = ("hearing_review", "hearing_read", "hearing_script")
+TASKS = ("hearing_review", "hearing_read", "hearing_script", "hearing_policies")
 MOST_TOKENS = 40_000
 KINDS = ("allegation", "account", "supporting", "conflicting", "mitigation", "policy", "chronology", "correspondence", "deadline", "action", "gap")  # A list of people is never sent.
 FULL = "The whole text and the titles of the case documents, also about health and other sensitive matters, the allegations, and later short quotations with the planned questions. Names and contact details are replaced first, and the name of the person the hearing is about is never sent"
@@ -190,7 +190,7 @@ class Package:
 
 def collect(db: Session, meeting: m.Meeting, plan: m.HearingPlan, matter: m.Matter, sensitive: bool, room: int) -> tuple[Package, scripts.Builder]:
     p, S = Package(sensitive, room), m.CaseSuggestion
-    docs = register.eligible(db, matter.id)
+    docs = policies.for_script(db, matter.id)
     b = scripts.Builder(db, meeting, matter, plan.hearing_type, docs)
     issues = scripts.issues(db, matter, plan.hearing_type, b.live)
     for x in issues:
@@ -357,7 +357,7 @@ def _suggest(db: Session, meeting: m.Meeting, plan: m.HearingPlan, rows: list[di
         return 0, 0
     sections = {s["id"]: s for s in script.content["sections"]}
     ever = {k for c in db.scalars(select(m.ScriptVersion.content).where(m.ScriptVersion.meeting_id == meeting.id)) for k in scripts.blocks(c)}
-    b = scripts.Builder(db, meeting, matter, plan.hearing_type, register.eligible(db, matter.id))
+    b = scripts.Builder(db, meeting, matter, plan.hearing_type, policies.for_script(db, matter.id))
     made = refused = 0
     for x in rows:
         ref = next((c["ref"] for c in x["citations"]), None)

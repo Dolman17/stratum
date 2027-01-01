@@ -23,9 +23,10 @@ from ..errors import ApiError
 from ..jobs import Permanent
 from . import hearing_claude, hearing_settings
 
-Kind = Literal["hearing_read", "hearing_script"]
+Kind = Literal["hearing_read", "hearing_script", "hearing_policies"]
 READ: Kind = "hearing_read"
 WRITE: Kind = "hearing_script"
+POLICIES: Kind = "hearing_policies"
 PART = 18_000  # Characters for one request to Claude. The model on this server takes half of that.
 WAITS = (3, 10)  # Seconds, when the provider is busy.
 MATERIAL = "=== Material ==="
@@ -158,7 +159,7 @@ def _close(db: Session, id_: uuid.UUID, why: str | None, unknown: bool = False) 
 def tidy(db: Session, matter_id: uuid.UUID) -> None:
     """Requests of a worker that died. Only one job of this kind runs at a time, so none can still be under way."""
     A = m.AiJob
-    for row in db.scalars(select(A).where(A.matter_id == matter_id, A.task.in_((READ, WRITE)), A.status == "running")):
+    for row in db.scalars(select(A).where(A.matter_id == matter_id, A.task.in_((READ, WRITE, POLICIES)), A.status == "running")):
         row.status, row.error, row.target = "failed", "Interrupted. It may have been charged", {**row.target, "unknown_cost": True}
     db.commit()
 

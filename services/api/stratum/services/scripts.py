@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..ai.verify import CREDIBILITY, DECISION
 from ..errors import conflict, invalid
-from . import analysis, citations, hearing_reader, ingestion, register, search
+from . import analysis, citations, hearing_reader, ingestion, policies, register, search
 from .evidence import normalise
 
 TYPES = ("say", "question", "follow_up", "prompt")  # Read aloud, except the last, which only the chair sees.
@@ -222,8 +222,8 @@ class Builder:
         return citations.issue(self.db, d.doc.matter_id, d.doc, d.source, d.version, quote, self.texts[d.version.id])
 
     def build(self, model: hearing_reader.Reader | None) -> dict[str, Any]:
-        warnings = register.policy_warnings(self.db, self.matter.id) if self.matter else []
-        before, after = frame(self.kind, self.meeting, self.docs, warnings)
+        warnings = policies.warnings(self.db, self.matter.id) if self.matter else []
+        before, after = frame(self.kind, self.meeting, self.docs, [*warnings, *(policies.said(self.db, self.matter.id) if self.matter else [])])
         self.unresolved += warnings
         middle = [self.issue(x, model) for x in (issues(self.db, self.matter, self.kind, self.live) if self.matter else [])]
         if self.kind == "appeal" and self.matter:

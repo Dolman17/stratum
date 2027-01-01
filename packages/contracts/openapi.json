@@ -21383,6 +21383,215 @@
     "title": "PeriodIn",
     "type": "object"
    },
+   "PolicyEvent": {
+    "properties": {
+     "citation_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Citation Id"
+     },
+     "first": {
+      "format": "date",
+      "title": "First",
+      "type": "string"
+     },
+     "last": {
+      "format": "date",
+      "title": "Last",
+      "type": "string"
+     },
+     "reference": {
+      "title": "Reference",
+      "type": "string"
+     }
+    },
+    "required": [
+     "first",
+     "last",
+     "reference",
+     "citation_id"
+    ],
+    "title": "PolicyEvent",
+    "type": "object"
+   },
+   "PolicyOverview": {
+    "description": "Which version of each policy applied, from dates alone. What a person said is marked as theirs.",
+    "properties": {
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "By"
+     },
+     "checked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Checked At"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/PolicyEvent"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "events_from": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Events From"
+     },
+     "events_to": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Events To"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/PolicyRow"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary"
+     }
+    },
+    "required": [
+     "summary",
+     "rows",
+     "checked_at",
+     "by",
+     "events_from",
+     "events_to",
+     "events"
+    ],
+    "title": "PolicyOverview",
+    "type": "object"
+   },
+   "PolicyRow": {
+    "properties": {
+     "citation_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Citation Id"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
+     },
+     "from_where": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Where"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "reference": {
+      "title": "Reference",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "applies",
+       "assumed",
+       "replaced",
+       "not_yet",
+       "copy",
+       "later",
+       "part",
+       "unclear",
+       "waiting",
+       "yours"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "why": {
+      "title": "Why",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "reference",
+     "title",
+     "state",
+     "why",
+     "from",
+     "from_where",
+     "citation_id"
+    ],
+    "title": "PolicyRow",
+    "type": "object"
+   },
    "PolicyVersionDetail": {
     "properties": {
      "approved_at": {
@@ -23255,6 +23464,16 @@
       ],
       "title": "Local Ai"
      },
+     "policies": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PolicyOverview"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "policy_warnings": {
       "items": {
        "type": "string"
@@ -23274,6 +23493,7 @@
      "rows",
      "coverage",
      "policy_warnings",
+     "policies",
      "local_ai"
     ],
     "title": "RegisterOut",
@@ -61286,6 +61506,110 @@
     "summary": "Meeting Matrix",
     "tags": [
      "matters"
+    ]
+   }
+  },
+  "/api/v1/matters/{id}/policies/check": {
+   "post": {
+    "description": "Work out again, from the dates, which version of each policy applied. What a person said is never changed.",
+    "operationId": "check_policies_api_v1_matters__id__policies_check_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Queued"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Unprocessable Entity"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorBody"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Check Policies",
+    "tags": [
+     "register"
     ]
    }
   },

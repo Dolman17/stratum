@@ -262,23 +262,6 @@ def scripted(db: Session, matter_id: uuid.UUID) -> list[m.Citation]:
     return list(db.scalars(select(m.Citation).where(m.Citation.id.in_(ids), m.Citation.matter_id == matter_id)))
 
 
-def policy_warnings(db: Session, matter_id: uuid.UUID) -> list[str]:
-    """Policies whose use is not certain. The newest one is never assumed to be the one that applied."""
-    out: list[str] = []
-    names: dict[str, list[Doc]] = {}
-    for d in eligible(db, matter_id):
-        if d.doc.classification != "policy" and (d.source is None or d.source.kind != "policy"):
-            continue
-        if d.doc.applicability in ("not_checked", "uncertain"):
-            known = f"dated {d.doc.applies_from}" if d.doc.applies_from else "with no date found in it"
-            out.append(f"{d.reference} {d.title}, {known}: confirm that this version applied at the time of the events")
-        names.setdefault(" ".join(w for w in d.title.lower().replace("_", " ").rsplit(".", 1)[0].split() if not any(c.isdigit() for c in w)), []).append(d)
-    for same in names.values():
-        if len(same) > 1 and sum(d.doc.applicability == "applies" for d in same) != 1:
-            out.append(f"{', '.join(d.reference for d in same)} look like versions of the same policy. Decide which one applied")
-    return out
-
-
 def exclude(ctx: Ctx, doc: m.CaseDocument, on: bool, reason: str | None) -> None:
     from . import folders
 

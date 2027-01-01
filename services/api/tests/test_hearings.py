@@ -250,8 +250,8 @@ def test_changes_stop_the_work_before_anything_is_published(case, db, change):
 def test_the_script_rests_on_what_the_documents_say(case):
     x = case.prepared()
     now, script = case.hearing(x), case.script(x)
-    assert now["state"] == "incomplete" and now["run"]["status"] == "incomplete"  # The policy has not been confirmed.
-    assert any("confirm that this version applied" in u for u in now["run"]["unresolved"])
+    assert now["state"] == "ready" and now["run"]["status"] == "ready" and now["run"]["unresolved"] == []  # The dates settle which policy applied. See test_policies.py for when they do not.
+    assert any("P3 (1 March 2026)" in t and "nobody has confirmed it" in t for t in texts(script))
     assert now["run"]["coverage"]["complete"] and len(now["run"]["manifest"]) == 3 and now["run"]["synced_at"] and now["run"]["provenance"]["model"]
     ids = [s["id"] for s in script["sections"]]
     order = ["opening", "attendance", "representation", "recording", "adjustments", "documents", "challenges", "process", f"issue-{case.allegation['id']}", "mitigation", "final", "adjournment", "closing"]

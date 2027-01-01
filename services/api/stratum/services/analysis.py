@@ -32,6 +32,7 @@ from . import (
     hearing_settings,
     ingestion,
     meetings,
+    policies,
     register,
     search,
     transcribe,
@@ -227,6 +228,8 @@ def read(db: Session, row: m.Job) -> dict[str, Any]:
     a.status, a.finished_at = "partial" if missed else "done", m.now()
     a.error = f"{missed} of {a.parts} parts could not be read" + ("" if any(x.startswith("Claude") for x in who.used) else " by the local model") if missed else None
     emit(db, "case", {"id": str(matter_id), "read": str(version_id)}, a.client_id, matter_id)
+    db.flush()
+    policies.queue(db, matter_id)
     return {"parts": a.parts, "missed": missed, "rejected": a.rejected}
 
 

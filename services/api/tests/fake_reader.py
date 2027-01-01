@@ -20,6 +20,8 @@ class Reader:
         self.moments: list[dict[str, Any]] = []
         self.answers: list[dict[str, Any]] = []
         self.types: dict[str, str] = {}
+        self.events: list[str] = []  # Findings with these words are about the events.
+        self.starts: list[str] = []  # Words that give the start of a policy.
         self.before: Any = None  # Called before each answer, to change something meanwhile.
 
     def __call__(self, body: dict[str, Any]) -> Any:
@@ -49,4 +51,6 @@ class Reader:
             return {"matches": out, "moments": [x for x in self.moments if re.search(rf"^{re.escape(x['line'])} ", shown, re.M)]}
         if "answer one question about this case" in system:
             return {"answer": [{"claim": True, "ref": at(x["quote"]) or "E99.1", **x} for x in self.answers], "missing": ["Who signed the note"]}
+        if "find dates in an HR case" in system:
+            return {"events": [a for a, _, x in sources if a.startswith("F") and any(e in x for e in self.events)], "policies": [{"ref": at(q), "quote": q} for q in self.starts if at(q)]}
         raise AssertionError(system[-300:])

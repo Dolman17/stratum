@@ -11,7 +11,7 @@ import { Panes } from "@/ui/panes";
 import { Claims, newest } from "@/ui/source";
 
 const MODES = [["hr_adviser", "HR adviser"], ["investigator", "Investigator"], ["hearing_assistant", "Hearing assistant"], ["drafter", "Drafter"], ["critical_reviewer", "Critical reviewer"], ["settlement_assistant", "Settlement assistant"], ["legal_researcher", "Legal researcher"], ["personal_assistant", "Personal assistant"]] as const;
-const BY_ITSELF = [["hearing_read", "Read documents for a hearing"], ["hearing_script", "Write questions for a hearing"], ["hearing_review", "Review a hearing"]];
+const BY_ITSELF = [["hearing_read", "Read documents for a hearing"], ["hearing_script", "Write questions for a hearing"], ["hearing_policies", "Compare the dates of policies"], ["hearing_review", "Review a hearing"]];
 const TASKS = [["answer", "Answer a question"], ["draft", "Draft text"], ["critical_review", "Challenge my reasoning"], ["consistency_review", "Find contradictions"], ["chronology", "Suggest a chronology"], ["matrix", "Compare evidence"]] as const;
 
 export function Workbench() {

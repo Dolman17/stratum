@@ -29,6 +29,7 @@ export function Register({ matterId, open }: { matterId: string; open: boolean }
               <p role="status"><Status value={r.coverage.complete ? "done" : r.coverage.documents ? "pending" : "none"}>{r.coverage.summary}</Status></p>
               {r.local_ai && <Note>{r.local_ai}. Documents are still read and searchable, but not analysed.</Note>}
               {r.policy_warnings.map((w) => <Note key={w}>{w}</Note>)}
+              {r.policies && <Policies p={r.policies} matterId={matterId} open={open} />}
               {r.coverage.missing.length > 0 && <details><summary className="cursor-pointer text-accent">{plural(r.coverage.missing.length, "document")} not fully read</summary><ul className="mt-1 max-w-[80ch]">{r.coverage.missing.map((x) => <li key={x.reference}><span className="font-mono text-[13px]">{x.reference}</span> {x.title}: <span className="text-muted">{x.reason}</span></li>)}</ul></details>}
             </div>
             {r.rows.length > 0 && <div className="mb-3 grid max-w-xl gap-3 sm:grid-cols-2"><Field def={{ name: "find", label: "Find in the register", required: true }} value={find} onChange={(v) => setFind(v as string)} /><Field def={{ name: "filter", label: "Status", none: "Every status", options: Object.entries(WORDS).map(([k, v]) => [k, v[1]] as const) }} value={filter} onChange={(v) => setFilter(v as string)} /></div>}
@@ -40,6 +41,31 @@ export function Register({ matterId, open }: { matterId: string; open: boolean }
         );
       }}</Load>
     </Section>
+  );
+}
+
+const STATES: Record<S["PolicyRow"]["state"], [string, string]> = {
+  applies: ["done", "Applied"], assumed: ["found", "Taken to apply"], replaced: ["none", "Not used"], not_yet: ["none", "Not used"], copy: ["none", "Copy, not used"],
+  later: ["pending", "Please check"], part: ["pending", "Please check"], unclear: ["pending", "Please check"], waiting: ["waiting", "Not compared yet"], yours: ["done", "Your decision"],
+};
+const long = (x: { first: string; last: string }) => (x.first === x.last ? date(x.first) : `${date(x.first)} to ${date(x.last)}`);
+
+/** Which version of each policy applied, why, and where each date stands. */
+function Policies({ p, matterId, open }: { p: S["PolicyOverview"]; matterId: string; open: boolean }) {
+  const [cite, setCite] = useState<string | null>(null);
+  const check = () => post("/matters/{id}/policies/check", { id: matterId });
+  return (
+    <div className="max-w-[80ch]">
+      {open && p.rows.some((x) => x.state === "waiting") && <div className="mb-2"><Act kind="primary" run={check} done="Comparing the dates">Let Stratum work out which applied</Act></div>}
+      <details><summary className="cursor-pointer text-accent">{p.summary ?? `${plural(p.rows.length, "policy", "policies")} in this case`}</summary>
+        <div className="mt-2 border-l border-line pl-4">
+          <p className="text-muted">{p.events_from && p.events_to ? <>The events are dated {long({ first: p.events_from, last: p.events_to })}, from {p.events.map((e, i) => <span key={i}>{i > 0 && ", "}{e.citation_id ? <button className="cite" onClick={() => setCite(e.citation_id)}>{e.reference}</button> : e.reference}</span>)}.</> : "No date of the events was found. Put it in the allegation to compare the policies with it."}{p.by && ` ${p.by} found the dates.`} Nobody has confirmed these. To decide yourself, choose Policy beside the document.</p>
+          <ul className="rows my-2">{p.rows.map((x) => <li key={x.id} className="py-2"><p className="flex flex-wrap items-baseline gap-x-3"><span className="font-mono text-[13px]">{x.reference}</span><span className="min-w-0 break-words">{x.title}</span><Status value={STATES[x.state][0]}>{STATES[x.state][1]}</Status></p>
+            <p className="text-[13px] text-muted">{x.why}.{x.from_where && ` The date is from ${x.from_where}.`} {x.citation_id && <button className="cite" aria-label={`Show the date in ${x.reference}`} onClick={() => setCite(x.citation_id)}>Show the date</button>}</p></li>)}</ul>
+          {open && <Act run={check} done="Comparing the dates again">Compare again</Act>}
+        </div></details>
+      {cite && <EvidenceDialog id={cite} onClose={() => setCite(null)} />}
+    </div>
   );
 }
 
@@ -55,14 +81,14 @@ function Line({ x, open, on, toggle }: { x: Row; open: boolean; on: boolean; tog
       <td className="max-w-[340px]"><span className="break-words">{x.title}</span>
         {x.path && x.path !== x.title && <span className="block break-all text-[13px] text-muted">{x.path}</span>}
         <span className="block text-[13px] text-muted">{x.version_number ? `Version ${x.version_number}${x.versions > 1 ? ` of ${x.versions}` : ""}` : "No version stored"}{x.pages ? `, ${plural(x.pages, "page")}` : ""}{x.duplicate_of.length > 0 && `, same content as ${x.duplicate_of.join(", ")}`}</span>
-        {(x.classification === "policy") && <span className="block text-[13px] text-muted">{x.policy_version ? `Policy version ${x.policy_version}` : "Policy version not known"}, {x.applies_from ? `in effect from ${date(x.applies_from)}` : "start date not known"}. {APPLIES.find(([k]) => k === x.applicability)?.[1]}{x.applicability_note && `: ${x.applicability_note}`}</span>}</td>
+        {(x.classification === "policy") && <span className="block text-[13px] text-muted">{x.policy_version ? `Policy version ${x.policy_version}` : "Policy version not known"}, {x.applies_from ? `in effect from ${date(x.applies_from)}` : "start date not recorded"}. {x.applicability === "not_checked" ? "Not checked by you" : APPLIES.find(([k]) => k === x.applicability)?.[1]}{x.applicability_note && `: ${x.applicability_note}`}</span>}</td>
       <td><select className="input !w-36" aria-label={`Class of ${x.reference}`} disabled={!open} value={x.classification} onChange={(e) => void change({ classification: e.target.value })}>{CLASSES.map((c) => <option key={c} value={c}>{label(c)}</option>)}</select></td>
       <td className="max-w-[240px]"><Status value={status}>{words}</Status>{x.reason && <span className="block text-[13px] text-warn">{x.reason}</span>}{x.quality !== null && x.quality !== undefined && <span className="block text-[13px] text-muted">Read from a scan, {Math.round(x.quality)}% sure</span>}{x.analysed_at && <span className="block text-[13px] text-muted">{x.analysed_by}, {dateTime(x.analysed_at)}{x.analysed_parts && `, ${x.analysed_parts} parts`}</span>}</td>
       <td><label className="flex items-start gap-2 whitespace-nowrap"><input type="checkbox" className="mt-1 accent-[var(--action)]" disabled={!open || !x.version_id} checked={x.reviewed_current} onChange={(e) => void change({ reviewed: e.target.checked })} aria-label={`Reviewed ${x.reference}`} />{x.reviewed_at ? date(x.reviewed_at) : "Not reviewed"}</label>{x.reviewed_at && !x.reviewed_current && <span className="block text-[13px] text-warn">Changed since then</span>}</td>
       <td className="font-mono">{x.citations}</td>
       <td><div className="flex flex-wrap justify-end">
         {x.version_id && <Btn kind="quiet" aria-expanded={on} aria-label={`${on ? "Close" : "Preview"} ${x.reference}`} onClick={toggle}>{on ? "Close" : "Preview"}</Btn>}
-        {open && x.classification === "policy" && <FormBtn kind="quiet" text="Policy" aria-label={`Policy details of ${x.reference}`} title={`Which policy is ${x.reference}?`} action="Save" done="Saved" initial={x} intro="Stratum never assumes that the newest policy applied when something happened. Say so here once you have checked." fields={[{ name: "policy_version", label: "Version" }, { name: "applies_from", label: "In effect from", type: "date" }, { name: "applicability", label: "Did it apply at the time of the events?", required: true, options: APPLIES }, { name: "applicability_note", label: "How you know", type: "textarea", rows: 2 }]} save={(v) => patch("/case-documents/{id}", { id: x.id }, v, x.version)} />}
+        {open && x.classification === "policy" && <FormBtn kind="quiet" text="Policy" aria-label={`Policy details of ${x.reference}`} title={`Which policy is ${x.reference}?`} action="Save" done="Saved" initial={x} intro="Stratum works this out from the dates. What you say here counts first, also for the other versions of this policy." fields={[{ name: "policy_version", label: "Version" }, { name: "applies_from", label: "In effect from", type: "date" }, { name: "applicability", label: "Did it apply at the time of the events?", required: true, options: APPLIES }, { name: "applicability_note", label: "How you know", type: "textarea", rows: 2 }]} save={(v) => patch("/case-documents/{id}", { id: x.id }, v, x.version)} />}
         {open && recording && !x.analysed_at && x.version_id && <FormBtn kind="quiet" text="Transcribe" aria-label={`Transcribe ${x.reference}`} title="Turn this recording into text?" action="Transcribe" done="Transcription is queued" intro="This runs on your own server. Only go ahead when the people in the recording know about it and you may use it." fields={[{ name: "permission_note", label: "Who agreed, or why it may be used", type: "textarea", rows: 2, required: true }]} save={(v) => post("/source-versions/{id}/transcribe", { id: x.version_id! }, v as never)} />}
         {open && !out && <Act kind="quiet" aria-label={`${x.retry ? "Try again" : "Read again"}: ${x.reference}`} run={() => post("/case-documents/{id}/reprocess", { id: x.id })} done="Reading it again">{x.retry ? "Try again" : "Read again"}</Act>}
         {open && (out ? <Act kind="quiet" aria-label={`Include ${x.reference}`} run={() => patch("/case-documents/{id}", { id: x.id }, { excluded: false }, x.version)} done="Included again">Include</Act>
