@@ -57,6 +57,7 @@ Use a made-up case and a test folder in Dropbox. The steps are in [HEARING_PANEL
 - [ ] After **Withdraw**, preparing again sends nothing
 - [ ] With **Who prepares hearings** set to Claude, a made-up hearing is read, written and reviewed. Note the time and the cost, and compare the cost with the Anthropic console
 - [ ] In the AI workbench, search the exact text of ten of those requests for the person's first name, last name and nickname. None is there
+- [ ] In a made-up case with two versions and a copy of one policy, the register names the version that applied, gives the right reason, and the script quotes only that one
 - [ ] Quotations in the script show the real name, and each opens the right passage
 
 ## Microsoft Teams

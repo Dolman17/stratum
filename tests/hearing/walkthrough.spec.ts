@@ -72,6 +72,26 @@ test("findings and answers come with their passage and wait for a decision", asy
   await shot(page, "04-findings-and-answers");
 });
 
+test("which version of a policy applied is worked out, and only a real conflict is asked", async ({ page }) => {
+  const at = (name: string, text: string) => page.request.post(`${CONTROL}/put`, { data: { name, text } });
+  await at("Policies/Discipline policy - July 2026.txt", "Discipline policy. 2.1 Notes must be signed.");
+  await at("Policies/Discipline policy - July 2026 (1).txt", "Discipline policy. 2.1 Notes must be signed.");
+  await at("Policies/Discipline policy - May 2023.txt", "Discipline policy. 2.1 Notes may be signed.");
+  await sync(page);
+  const look = () => api(page, "GET", `/matters/${matter}/register`);
+  await expect.poll(async () => (await look()).rows.filter((x: { title: string; classification: string; status: string }) => /Discipline/.test(x.title) && x.classification === "policy" && x.status === "analysed").length, { timeout: 90_000 }).toBe(3);
+  await page.goto(`/matters/${matter}?tab=documents`);
+  const line = page.getByText(/Stratum compared the dates/);
+  await expect(line).toBeVisible({ timeout: 60_000 });
+  await expect.poll(async () => (await look()).policies.rows.filter((x: { title: string }) => /Discipline/.test(x.title)).map((x: { state: string }) => x.state).sort().join(), { timeout: 60_000 }).toBe("applies,copy,replaced");
+  await page.reload();
+  await line.click();
+  await expect(page.getByText(/before the events/).first()).toBeVisible();
+  await expect(page.getByText(/confirm that this version applied/)).toHaveCount(0);
+  await clean(page);
+  await shot(page, "29-policies-worked-out");
+});
+
 test("the scheduler prepares a confirmed hearing by itself", async ({ page }) => {
   await page.goto(`/matters/${matter}?tab=meetings`);
   const at = new Date(Date.now() + 5 * 3600_000).toISOString();

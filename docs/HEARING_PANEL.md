@@ -28,7 +28,13 @@ The top of the **Document register** says how many documents were read and names
 | Failed | It could not be read. The reason is given. **Try again** after you fix it |
 | Left out | You left it out |
 
-**Policies:** Stratum does not assume that the newest policy applied. It asks you to confirm the version that was in force at the time.
+**Policies:** Stratum works out which version of each policy applied when the events happened, and you do not need to confirm each one.
+- It compares the start of each version with the dates in the allegations. The start comes from the text or the file name, such as "July 2026". When the allegations give no dates, Claude or the local model points at the documents that do.
+- Copies, and versions that were replaced before the events, are left out of the script. They stay in the register.
+- A policy with only one version in the case, and no clear date, is taken to apply. The register and the script say so.
+- You are asked only when the dates do not settle it: two different texts with the same date, a change in the month of the events, or only a version from after the events.
+
+Open the line **Stratum compared the dates** to see each reason and date. Nobody has confirmed these, so look at them before the hearing. To decide yourself, choose **Policy** beside the document. What you say counts first. It runs by itself once the documents are read, or when you choose **Compare again**.
 
 **Findings** that the model suggests wait for your decision. Each one shows the passage that it came from. A statement whose words are not in the document is thrown away.
 
@@ -173,7 +179,7 @@ The audit log says who did what and when. It holds no text from documents or tra
 ## For the server
 **What is new:** the database update `0008`, which only adds tables and columns, and Tesseract with its English data inside the converter image. There is no new container, port, volume or outside service. Dropbox needs no new permission: `account_info.read`, `files.metadata.read` and `files.content.read`.
 
-Letting Claude prepare hearings adds the database update `0010`, which adds two empty columns. Nothing is sent until you choose it in Settings and approve a hearing.
+Letting Claude prepare hearings adds the database update `0010`, which adds two empty columns. Nothing is sent until you choose it in Settings and approve a hearing. Comparing policies adds the update `0011`, with one empty column.
 
 **Order:** the server first, then the Windows app, because the app contains the screens. Use the usual upgrade in [OPERATIONS.md](OPERATIONS.md). It makes a backup and updates the database before the new version starts.
 

@@ -21,7 +21,7 @@ from ..context import Ctx
 from ..errors import conflict, invalid
 from ..events import emit
 from ..jobs import Defer, enqueue, heartbeat, job, notify
-from . import analysis, folders, hearing_reader, hearing_settings, meetings, register, scripts
+from . import analysis, folders, hearing_reader, hearing_settings, meetings, policies, register, scripts
 
 AHEAD = timedelta(days=14)
 CHAIRS = {"hearing": "hearing_chair", "appeal": "appeal_chair"}  # The meeting type, and the appointment that makes the user its chair.
@@ -213,7 +213,7 @@ def _refresh(db: Session, plan: m.HearingPlan, meeting: m.Meeting, now: datetime
     last = db.scalar(select(R).where(R.meeting_id == meeting.id, R.status.in_(("ready", "incomplete"))).order_by(R.created_at.desc()).limit(1))
     if last is None or last.fingerprint is None:
         return False
-    mark = inputs(db, meeting.matter_id, register.eligible(db, meeting.matter_id))
+    mark = inputs(db, meeting.matter_id, policies.for_script(db, meeting.matter_id))
     if mark == last.fingerprint:
         return False
     # Wait until the new files were read, but not for ever.
@@ -353,6 +353,8 @@ def prepare(db: Session, row: m.Job) -> dict[str, Any]:
         limit = min(limit, max(run.deadline, meeting.starts_at - timedelta(minutes=10)))
     if writer is not None and writer.status in ("queued", "running") and now < limit:
         _pause(db, meeting, run, "Writing the script", 15)
+    if run.matter_id:
+        policies.settle(db, run.matter_id, None, f"job:{row.id}")
     return write_script(db, row, run, None, "Neither Claude nor the local model was available, so the questions come only from what is recorded in the case" if s.engine == "claude" else "The local model was not available, so the questions come only from what is recorded in the case" if s.use_local_ai else "Local AI is switched off in Settings")
 
 
@@ -390,6 +392,8 @@ def write(db: Session, row: m.Job) -> dict[str, Any]:
         who = hearing_reader.Reader(db, run.matter_id, run.meeting_id)
         if why := who.why_not(db):
             return {"unavailable": why}
+        if run.matter_id and policies.settle(db, run.matter_id, who, f"job:{row.id}"):
+            db.commit()
         return write_script(db, row, run, who, None)
     except local.NotReady as exc:
         db.rollback()
@@ -403,7 +407,7 @@ def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: hearing_
     plan = db.scalar(select(m.HearingPlan).where(m.HearingPlan.meeting_id == meeting.id))
     assert plan is not None
     matter = db.get(m.Matter, run.matter_id) if run.matter_id else None
-    docs = register.eligible(db, matter.id) if matter else []
+    docs = policies.for_script(db, matter.id) if matter else []
     mark = inputs(db, matter.id, docs) if matter else None
     b = scripts.Builder(db, meeting, matter, plan.hearing_type, docs, beat=lambda: heartbeat(db, row), holder=f"job:{row.id}")
     content = b.build(model)
@@ -423,7 +427,7 @@ def write_script(db: Session, row: m.Job, run: m.PreparationRun, model: hearing_
         run = db.get(m.PreparationRun, run_id)  # type: ignore[assignment]
         run.status, run.error, run.finished_at = "cancelled", stale, m.now()
         return {"cancelled": stale}
-    now_docs = register.eligible(db, matter.id) if matter else []
+    now_docs = policies.for_script(db, matter.id) if matter else []
     if used - {d.version.id for d in now_docs if d.version}:
         db.rollback()  # Something it rests on was withdrawn or replaced. Nothing of it is kept.
         raise Defer("The documents changed while the script was written. Writing it again", after=1)

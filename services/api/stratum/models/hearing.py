@@ -113,6 +113,7 @@ class CaseDocument(Editable):
     policy_version: Mapped[str | None] = mapped_column(String(100))
     applicability: Mapped[str] = choice("policy_applicability", "not_checked", "applies", "does_not_apply", "uncertain", default="not_checked")
     applicability_note: Mapped[str | None] = mapped_column(Text)
+    policy_check: Mapped[dict[str, Any] | None]  # What Stratum worked out from dates. Never mixed with what a person said above.
 
 
 class SourceLayout(Row):

@@ -30,6 +30,7 @@ from ..services import (
     hearing_settings,
     hearings,
     ingestion,
+    policies,
     register,
     scripts,
     transcript_intake,
@@ -342,10 +343,41 @@ class CoverageOut(BaseModel):
     waiting: int
 
 
+class PolicyRow(BaseModel):
+    id: uuid.UUID
+    reference: str
+    title: str
+    state: Literal["applies", "assumed", "replaced", "not_yet", "copy", "later", "part", "unclear", "waiting", "yours"]
+    why: str
+    from_: str | None = Field(alias="from")
+    from_where: str | None
+    citation_id: uuid.UUID | None
+
+
+class PolicyEvent(BaseModel):
+    first: date
+    last: date
+    reference: str
+    citation_id: uuid.UUID | None
+
+
+class PolicyOverview(BaseModel):
+    """Which version of each policy applied, from dates alone. What a person said is marked as theirs."""
+
+    summary: str | None
+    rows: list[PolicyRow]
+    checked_at: datetime | None
+    by: str | None  # The model that pointed at the dates, when one was needed.
+    events_from: date | None
+    events_to: date | None
+    events: list[PolicyEvent]
+
+
 class RegisterOut(BaseModel):
     rows: list[RegisterRow]
     coverage: CoverageOut
     policy_warnings: list[str]
+    policies: PolicyOverview | None  # Empty when the case has no policies.
     local_ai: str | None  # Why neither the local model nor Claude can read now.
 
 
@@ -354,7 +386,7 @@ def get_register(id: uuid.UUID, ctx: Context):
     _case(ctx, id)
     if register.refresh(ctx.db, id):
         ctx.db.commit()
-    return {"rows": register.rows(ctx, id), "coverage": register.coverage(ctx.db, id), "policy_warnings": register.policy_warnings(ctx.db, id), "local_ai": hearing_reader.Reader(ctx.db, id).why_not(ctx.db)}
+    return {"rows": register.rows(ctx, id), "coverage": register.coverage(ctx.db, id), "policy_warnings": policies.warnings(ctx.db, id), "policies": policies.overview(ctx.db, id), "local_ai": hearing_reader.Reader(ctx.db, id).why_not(ctx.db)}
 
 
 class RegisterChange(Strict):
@@ -381,7 +413,10 @@ def change_document(id: uuid.UUID, body: RegisterChange, ctx: Context, if_match:
     if "excluded" in changes and changes["excluded"] is not None:
         register.exclude(ctx, doc, changes["excluded"], changes.get("exclusion_reason"))
     if "applies_from" in changes:
-        doc.applies_from = changes["applies_from"].isoformat() if changes["applies_from"] else None
+        before, doc.applies_from = doc.applies_from, changes["applies_from"].isoformat() if changes["applies_from"] else None
+        if doc.applies_from != before:
+            doc.policy_check = {**(doc.policy_check or {}), "own_date": doc.applies_from is not None}
+    settles = {"classification", "applies_from", "applicability", "excluded"} & set(changes)
     for k in ("policy_version", "applicability", "applicability_note"):
         if k in changes and not (k == "applicability" and changes[k] is None):
             setattr(doc, k, changes[k])
@@ -391,6 +426,9 @@ def change_document(id: uuid.UUID, body: RegisterChange, ctx: Context, if_match:
         doc.reviewed_version_id = found.version.id if on and found and found.version else None
         doc.reviewed_at, doc.reviewed_by = (m.now(), ctx.user.id) if on else (None, None)
     ctx.audit("document.changed", doc, details={"fields": sorted(changes)})
+    if settles:  # Another version may apply now.
+        ctx.db.flush()
+        policies.queue(ctx.db, doc.matter_id)
     ctx.db.commit()
     row = next((x for x in register.rows(ctx, doc.matter_id) if x["id"] == doc.id), None)
     if row is None:
@@ -421,9 +459,20 @@ def analyse(id: uuid.UUID, ctx: Context):
     if not who.claude and not who.may:
         raise conflict("switched_off", "Local AI is switched off in Settings, Meetings and hearings")
     n = analysis.plan_all(ctx.db, id, "interactive")
+    policies.queue(ctx.db, id, again=any(not d.doc.policy_check for d in policies.of_case(ctx.db, id)))  # The first time without waiting for the rest.
     ctx.audit("case.analyse", matter, details={"documents": n})
     ctx.db.commit()
     return {"queued": n}
+
+
+@router.post("/matters/{id}/policies/check", response_model=Queued, status_code=202, tags=["register"])
+def check_policies(id: uuid.UUID, ctx: Context):
+    """Work out again, from the dates, which version of each policy applied. What a person said is never changed."""
+    matter = _case(ctx, id, write=True)
+    on = policies.queue(ctx.db, id, again=True)
+    ctx.audit("case.policies_checked", matter)
+    ctx.db.commit()
+    return {"queued": int(on)}
 
 
 @router.get("/matters/{id}/suggestions", response_model=Page[SuggestionOut], tags=["register"])  # type: ignore[valid-type]

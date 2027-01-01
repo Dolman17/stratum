@@ -3786,6 +3786,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matters/{id}/policies/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Policies
+         * @description Work out again, from the dates, which version of each policy applied. What a person said is never changed.
+         */
+        post: operations["check_policies_api_v1_matters__id__policies_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matters/{id}/questions": {
         parameters: {
             query?: never;
@@ -13701,6 +13721,68 @@ export interface components {
              */
             period_start: string;
         };
+        /** PolicyEvent */
+        PolicyEvent: {
+            /** Citation Id */
+            citation_id: string | null;
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+            /** Reference */
+            reference: string;
+        };
+        /**
+         * PolicyOverview
+         * @description Which version of each policy applied, from dates alone. What a person said is marked as theirs.
+         */
+        PolicyOverview: {
+            /** By */
+            by: string | null;
+            /** Checked At */
+            checked_at: string | null;
+            /** Events */
+            events: components["schemas"]["PolicyEvent"][];
+            /** Events From */
+            events_from: string | null;
+            /** Events To */
+            events_to: string | null;
+            /** Rows */
+            rows: components["schemas"]["PolicyRow"][];
+            /** Summary */
+            summary: string | null;
+        };
+        /** PolicyRow */
+        PolicyRow: {
+            /** Citation Id */
+            citation_id: string | null;
+            /** From */
+            from: string | null;
+            /** From Where */
+            from_where: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reference */
+            reference: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "applies" | "assumed" | "replaced" | "not_yet" | "copy" | "later" | "part" | "unclear" | "waiting" | "yours";
+            /** Title */
+            title: string;
+            /** Why */
+            why: string;
+        };
         /** PolicyVersionDetail */
         PolicyVersionDetail: {
             /** Approved At */
@@ -14293,6 +14375,7 @@ export interface components {
             coverage: components["schemas"]["CoverageOut"];
             /** Local Ai */
             local_ai: string | null;
+            policies: components["schemas"]["PolicyOverview"] | null;
             /** Policy Warnings */
             policy_warnings: string[];
             /** Rows */
@@ -40111,6 +40194,91 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_policies_api_v1_matters__id__policies_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Queued"];
                 };
             };
             /** @description Unauthorized */

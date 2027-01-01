@@ -1,4 +1,6 @@
 # ADR-0013 Hearings: case folders, scripts and records
+Changed on 1 January 2027 by [ADR-0017](0017-which-policy-applied.md): Stratum works out which version of a policy applied.
+
 Asked for by the owner on 30 December 2026. The brief is `Stratum_Hearing_Panel_Claude_Code.md`. [HEARING_PANEL.md](../HEARING_PANEL.md) says how it works.
 
 **It is part of Stratum.** Meetings, sources, transcripts, jobs and the converter are used as they are. There is no new container, and no hosted service.
