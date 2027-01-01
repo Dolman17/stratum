@@ -203,7 +203,9 @@ def read(db: Session, row: m.Job) -> dict[str, Any]:
         db.commit()
         if not todo:
             break
-        part = todo[0]
+        part, began = todo[0], m.now()
+        by = "Claude" if who.claude else "the local AI"
+        heartbeat(db, row, part=a.parts_done + 1, parts=a.parts, by=by, at=began.isoformat())
         try:
             data = who.ask(db, f"job:{row.id}", hearing_reader.READ, TASK, f"Document {d.reference}: part {a.parts_done + 1} of {a.parts}", [(f"{d.reference}.{c.ordinal + 1}", d.title, c.text) for c in part], SCHEMA, analysis_id=str(id_), reference=d.reference)
         except local.NotReady as exc:
@@ -219,6 +221,10 @@ def read(db: Session, row: m.Job) -> dict[str, Any]:
         else:
             a.rejected += _keep(db, d, data, text, {f"{d.reference}.{c.ordinal + 1}" for c in part})
             a.read_passages = [*(a.read_passages or []), *(c.ordinal for c in part)]
+        if who.claude == (by == "Claude"):  # Timed for the estimate, unless the reader changed half way.
+            old = row.checkpoint.get("pace")
+            old = old if old and old["by"] == by else {"seconds": 0, "chars": 0}
+            row.checkpoint = {**row.checkpoint, "pace": {"by": by, "seconds": old["seconds"] + (m.now() - began).total_seconds(), "chars": old["chars"] + sum(len(c.text) for c in part)}}
         a.parts_done += 1
         a.model = " and ".join(dict.fromkeys([*before, *who.used]))[:100]
         heartbeat(db, row, missed=missed, lost=sorted(lost))
@@ -398,7 +404,8 @@ def answer(db: Session, row: m.Job) -> dict[str, Any]:
         rejected = failed = 0
         batches = parts_of([c for _, c in picked])
         home = {c.id: d for d, c in picked}
-        for batch in batches:
+        for n, batch in enumerate(batches):
+            heartbeat(db, row, step=n + 1, steps=len(batches), at=m.now().isoformat())
             body = f"Question: {text}\n\n" + "\n\n".join(local.quoted(f"{home[c.id].reference}.{c.ordinal + 1}", home[c.id].title, c.text) for c in batch)
             data = local.ask(db, f"job:{row.id}", model, QA_TASK, body, QA_SCHEMA)
             if data is None:

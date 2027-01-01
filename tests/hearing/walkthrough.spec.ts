@@ -92,6 +92,24 @@ test("which version of a policy applied is worked out, and only a real conflict 
   await shot(page, "29-policies-worked-out");
 });
 
+test("a progress bar shows how far the reading is, and goes when it is done", async ({ page }) => {
+  await page.request.post(`${CONTROL}/slow`, { data: { seconds: 3 } });
+  await put(page, "Evidence/Yard handbook.txt", Array.from({ length: 120 }, (_, n) => `Paragraph ${n + 1}. ${"The yard was busy that day. ".repeat(30)}`).join("\n\n"));
+  await page.goto(`/matters/${matter}?tab=documents`);
+  await sync(page);
+  const panel = page.getByRole("region", { name: "What the AI is doing" });
+  await expect(panel.getByText(/Yard handbook.*, part [3-9] of \d+, with the local AI.*left at this pace/)).toBeVisible({ timeout: 90_000 });
+  const now = Number(await panel.getByRole("progressbar", { name: "Reading the documents" }).getAttribute("aria-valuenow"));
+  expect(now).toBeGreaterThan(0);
+  expect(now).toBeLessThan(100);
+  await clean(page);
+  await shot(page, "35-progress");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+  await page.request.post(`${CONTROL}/slow`, { data: { seconds: 0 } });
+  await expect.poll(async () => (await api(page, "GET", `/matters/${matter}/ai-progress`)).active, { timeout: 90_000 }).toBe(false);
+});
+
 test("the scheduler prepares a confirmed hearing by itself", async ({ page }) => {
   await page.goto(`/matters/${matter}?tab=meetings`);
   const at = new Date(Date.now() + 5 * 3600_000).toISOString();

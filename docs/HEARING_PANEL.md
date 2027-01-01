@@ -40,6 +40,18 @@ Open the line **Stratum compared the dates** to see each reason and date. Nobody
 
 **Recordings** in a folder are never turned into text by themselves. You choose **Transcribe** and say who agreed.
 
+## See how far the AI is
+A panel with progress bars appears on the case under **Document register**, and on the hearing under **Prepare**, as soon as the AI has something to do. It stays for about ten minutes after the work has finished.
+
+| It says | It means |
+|---|---|
+| Reading the documents, 81% | 81% of the text in the case has been read. Long documents count for more, so this differs from the number of documents |
+| Now E17, part 3 of 12 | The document being read, and with which AI |
+| About 2 hours left at this pace | An estimate from the last parts that were read in this case. It appears after the first part, and covers the reading only |
+| A moving bar with no number | The work cannot be measured, such as comparing the policies |
+| Waiting | Something else comes first, or the AI is not ready. The reason is given |
+| Stopped | Documents are left and nothing is reading them. Choose **Analyse what is left** |
+
 ## Confirm that you chair a hearing
 A meeting that looks like a hearing appears in **Meetings** under **Are these hearings that you chair?** Choose **Yes, I chair it**, or **Not mine to chair**. Being invited, or being the organiser, is not enough for Stratum to assume it. A recorded appointment as chair of the case is.
 

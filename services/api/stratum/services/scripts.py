@@ -205,8 +205,8 @@ def _says(c: m.Citation) -> str:
 class Builder:
     """Puts a script together, and keeps count of what was used and what could not be used."""
 
-    def __init__(self, db: Session, meeting: m.Meeting, matter: m.Matter | None, kind: str, docs: list[register.Doc], beat: Callable[[], None] | None = None, holder: str | None = None):
-        self.db, self.meeting, self.matter, self.kind, self.docs, self.beat, self.holder = db, meeting, matter, kind, docs, beat or (lambda: None), holder
+    def __init__(self, db: Session, meeting: m.Meeting, matter: m.Matter | None, kind: str, docs: list[register.Doc], beat: Callable[..., None] | None = None, holder: str | None = None):
+        self.db, self.meeting, self.matter, self.kind, self.docs, self.beat, self.holder = db, meeting, matter, kind, docs, beat or (lambda **_: None), holder
         self.by_ref = {d.reference: d for d in docs}
         self.live = {d.version.id for d in docs if d.version}
         self.unresolved: list[str] = []
@@ -225,7 +225,11 @@ class Builder:
         warnings = policies.warnings(self.db, self.matter.id) if self.matter else []
         before, after = frame(self.kind, self.meeting, self.docs, [*warnings, *(policies.said(self.db, self.matter.id) if self.matter else [])])
         self.unresolved += warnings
-        middle = [self.issue(x, model) for x in (issues(self.db, self.matter, self.kind, self.live) if self.matter else [])]
+        middle, todo = [], issues(self.db, self.matter, self.kind, self.live) if self.matter else []
+        for n, x in enumerate(todo):
+            if model is not None:
+                self.beat(step=n + 1, steps=len(todo), at=m.now().isoformat())
+            middle.append(self.issue(x, model))
         if self.kind == "appeal" and self.matter:
             middle = [self.appeal(), *middle]
         if not middle or self.kind in ("capability", "sickness", "probation", "redundancy"):

@@ -247,7 +247,8 @@ def improve(db: Session, row: m.Job, model: m.AiModel, record: dict[str, Any], s
         size += len(s["text"])
     stats = {"stretches": len(windows), "failed": 0, "matched": 0, "refused": 0}
     listing = "\n".join(f"{k}: {_ask_part(q)[:300]}" for k, q in names.items())
-    for w in windows:
+    for n, w in enumerate(windows):
+        heartbeat(db, row, step=n + 1, steps=len(windows), at=m.now().isoformat())
         shown = {s["ref"] for s in w}
         text = "\n".join(f"{s['ref']} {s['speaker']}: {s['text']}" for s in w)
         data = local.ask(db, f"job:{row.id}", model, TASK, f"Planned questions:\n{local.quoted('questions', 'Planned questions', listing)}\n\n{local.quoted('transcript', 'Transcript', text)}", SCHEMA, 2000)
