@@ -132,6 +132,7 @@ Kept because automated tests with stand-ins had missed them.
 - A new look, more in the hearing panel and a new My Day: ADR-0016. On a large screen the panel shows everything at once and leaves the left third for the call. Only the screens changed. No database update, new address or new outside service.
 - Which version of a policy applied is worked out from dates: ADR-0017. Only what the dates do not settle is asked.
 - Progress of the AI work on a case and a hearing: `GET /matters/{id}/ai-progress`, services/progress.py. Reading is measured by the length of the text, and time left is estimated only from parts that were timed. Steps that cannot be measured show no number. No database update. Tested only with simulated models.
+- Intake opens on what is still to assess, with three steps above each message. A message counts as assessed once it is in a matter, has a reply, or is closed; choosing its client alone does not count. A new message in a thread, an unlinked matter or a removed draft puts it back. The numbers in the menu and on My Day count the same messages. No database update or new address.
 - The older folder of a client in Connections works as before. Linked case folders are separate records.
 - Spreadsheet references are counted from cell A1. Before, they were wrong when the data did not start there.
 - When two workers of one queue ask for a job at the same moment, one can stop early. The scheduler starts the rest within 15 seconds. This was so before, and is left as it is.

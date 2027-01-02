@@ -267,3 +267,32 @@ def test_an_erased_thread_stays_empty_but_a_new_reply_is_shown(gmail, sync, owne
     back = owner.get("/intake")["items"]
     assert [x["subject"] for x in back] == ["Re: Lateness"] and back[0]["status"] == "new"
     assert "turnstone" not in str(owner.get(f"/intake/{row['id']}/thread"))
+
+
+def test_a_thread_waits_to_be_assessed_until_somebody_decides(gmail, sync, owner, world):
+    def waiting():
+        rows = owner.get("/intake?status=new,triaged")["items"]
+        assert owner.get("/my-day")["new_intake"] == len(rows)
+        return [r["subject"] for r in rows]
+
+    now = lambda: owner.get(f"/intake/{eid}")  # noqa: E731
+    gmail.add("m1", "x@y.example", "Lateness", "Help", thread="t")
+    sync()
+    eid = owner.get("/intake")["items"][0]["id"]
+    owner.post(f"/intake/{eid}/client", {"client_id": world.a["id"]}, version=now()["version"])
+    assert waiting() == ["Lateness"]  # Its client is known, and nothing is decided.
+    matter = owner.post(f"/intake/{eid}/convert", {"type": "advisory", "title": "Lateness"})["matter"]
+    assert waiting() == []
+    gmail.add("m2", "x@y.example", "Re: Lateness", "It is urgent", thread="t")
+    sync()
+    assert waiting() == ["Lateness"]  # A new message in a filed thread is not hidden.
+    owner.call("PATCH", f"/intake/{eid}", json={"status": "linked"}, version=now()["version"])
+    assert waiting() == []
+    owner.call("DELETE", f"/intake/{eid}/matters/{matter['id']}")
+    assert waiting() == ["Lateness"]
+    draft = owner.post("/drafts", {"client_id": world.a["id"], "email_id": eid, "recipients": ["x@y.example"], "subject": "Re: Lateness", "body": "Yes"})
+    assert waiting() == []
+    owner.post(f"/drafts/{draft['id']}/archive", version=draft["version"])
+    assert waiting() == ["Lateness"]
+    owner.call("PATCH", f"/intake/{eid}", json={"status": "closed"}, version=now()["version"])
+    assert waiting() == []

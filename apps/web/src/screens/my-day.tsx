@@ -48,7 +48,7 @@ type TickBox = (p: { i: Item }) => React.ReactNode;
 /** What the day holds, in one sentence. Each number is a stored fact, and what waits for a decision is a link. */
 function Summary({ day, today }: { day: Day; today: boolean }) {
   const late = day.priorities.filter((p) => p.overdue).length;
-  const links = [day.new_intake > 0 && <Link key="i" to="/intake">{plural(day.new_intake, "new message")} to triage</Link>, day.pending_approvals > 0 && <Link key="a" to="/approvals">{plural(day.pending_approvals, "approval")} waiting for you</Link>].filter(Boolean);
+  const links = [day.new_intake > 0 && <Link key="i" to="/intake">{plural(day.new_intake, "message")} to assess</Link>, day.pending_approvals > 0 && <Link key="a" to="/approvals">{plural(day.pending_approvals, "approval")} waiting for you</Link>].filter(Boolean);
   return (
     <p className="max-w-[70ch] [&_a]:underline">{day.agenda.length ? `${plural(day.agenda.length, "thing")} in the diary` : "A clear diary"}{today && late > 0 && <span className="text-bad">, {late} overdue</span>}.{links.length > 0 && <> {links.map((x, i) => <span key={i}>{i > 0 && " and "}{x}</span>)}.</>}</p>
   );

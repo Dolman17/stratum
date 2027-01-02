@@ -19,6 +19,7 @@ from ..events import emit
 from ..jobs import Permanent, Retry, enqueue, heartbeat, job
 from ..services import erase, ingestion
 from ..services.clock import today
+from ..services.intake import TO_ASSESS
 from . import dropbox, google, matching, microsoft
 from .base import Api, AuthExpired, CursorExpired, Forbidden, NotFound, OAuth, ProviderError, Temporary, require
 
@@ -107,8 +108,8 @@ def store_message(db: Session, account: m.IntegrationAccount, item: dict[str, An
     elif thread.archived_at and thread.subject == erase.ERASED:
         # Its earlier messages were permanently removed. This is a new one, so the thread is shown again.
         thread.archived_at, thread.subject, thread.status = None, subject, "sent" if outbound else "new"
-    elif not outbound and thread.status in ("sent", "closed"):
-        thread.status = "new"  # A reply reopens the thread.
+    elif not outbound and thread.status not in TO_ASSESS:
+        thread.status = "new"  # A new message puts the thread back among those to assess, whatever was decided before.
     thread.participants = sorted(set(thread.participants) | set(sender + to + cc))
     thread.last_message_at = max(thread.last_message_at, at)
     body_part = msg.get_body(preferencelist=("plain", "html"))

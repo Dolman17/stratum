@@ -90,7 +90,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <nav aria-label="Main" className={`flex h-full w-[208px] shrink-0 flex-col overflow-y-auto bg-[var(--forest)] p-3 ${wide ? "" : "fixed inset-y-0 left-0 z-40 shadow-2xl"}`}>
       <Link to="/" className="mb-3 flex items-center gap-2.5 px-3 py-1.5 text-[17px] font-semibold text-white hover:no-underline"><img src="/icon.svg" alt="" className="h-6 w-6" />Stratum</Link>
       {GROUPS.map((group) => <div key={group[0][0]} className="nav-group">{group.map(([to, text, Icon]) => (
-        <NavLink key={to} to={to} end={to === "/"} className="nav-link"><Icon size={17} aria-hidden />{text}{to === "/intake" && !!counts?.new_intake && <span className="ml-auto text-[var(--mint)]" aria-label={`${counts.new_intake} new`}>{counts.new_intake}</span>}</NavLink>
+        <NavLink key={to} to={to} end={to === "/"} className="nav-link"><Icon size={17} aria-hidden />{text}{to === "/intake" && !!counts?.new_intake && <span className="ml-auto text-[var(--mint)]" aria-label={`${counts.new_intake} to assess`}>{counts.new_intake}</span>}</NavLink>
       ))}</div>)}
       <div className="mt-auto pt-3">
         <NavLink to="/ai" className="nav-link"><Sparkles size={17} aria-hidden />AI workbench</NavLink>

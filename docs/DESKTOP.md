@@ -3,7 +3,7 @@ It shows the same screens as the browser, and adds recording of both sides of a 
 
 ## Install
 1. In GitHub, open Actions, **Windows app**, and run it. Download `stratum-windows`.
-2. Run `Stratum_1.8.0_x64-setup.exe`. It installs for your user only and adds Microsoft WebView2 if Windows lacks it. The MSI is for managed computers.
+2. Run `Stratum_1.9.0_x64-setup.exe`. It installs for your user only and adds Microsoft WebView2 if Windows lacks it. The MSI is for managed computers.
 3. **Without a signing certificate, Windows SmartScreen warns you** and the app says that it is an unsigned development build. To sign, add the repository secrets `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD`.
 4. Enter your server's `https://….ts.net` address, choose **Get a code**, and approve the code in your signed-in browser.
 

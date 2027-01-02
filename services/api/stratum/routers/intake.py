@@ -186,9 +186,14 @@ def _check_draft(ctx: Ctx, x: m.OutboundDraft, changes: dict[str, Any] | None = 
         changes.update(status="draft", approval_id=None)
 
 
+def _remove_draft(ctx: Ctx, x: m.OutboundDraft) -> None:
+    if x.email_id:
+        intake.settle(ctx, ctx.get(m.Email, x.email_id, lock=True), without=x)
+
+
 DRAFT = ["recipients", "cc", "subject", "body", "attachment_version_ids"]
 Resource(m.OutboundDraft, "/drafts", create=["client_id", "matter_id", "email_id", "advice_id", "ai_generated", *DRAFT], update=DRAFT, filters=["client_id", "matter_id", "email_id", "status"],
-         search=["subject"], before_create=_check_draft, before_update=_check_draft).install(router)  # fmt: skip
+         search=["subject"], before_create=_check_draft, before_update=_check_draft, before_archive=_remove_draft).install(router)  # fmt: skip
 
 
 @router.post("/drafts/{id}/request-approval", response_model=ApprovalOut, status_code=201, tags=["drafts"])

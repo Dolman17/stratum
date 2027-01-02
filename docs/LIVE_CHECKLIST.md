@@ -28,6 +28,7 @@ Before: a backup made today, `sudo /usr/local/sbin/stratum-storage-check` passes
 ## Google
 - [ ] Connect, disconnect and reconnect; the granted scopes are the ones asked for
 - [ ] First sync, then a new message appears with its attachments; running it again adds no duplicates
+- [ ] A reply to a thread that is already in a matter puts it back under **To assess** in Intake
 - [ ] A reply is sent only after approval, once, into the right thread
 - [ ] A calendar change and a cancellation arrive; a recurring series keeps one record for each date
 
