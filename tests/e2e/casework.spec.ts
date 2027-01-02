@@ -75,3 +75,32 @@ test("an investigator's assignment has no way to record a sanction", async ({ pa
   await page.getByRole("tab", { name: "Findings" }).click();
   await expect(page.getByRole("button", { name: /decision|sanction/i })).toHaveCount(0);
 });
+
+test("a message leaves the intake list once it is assessed, and can come back", async ({ page }) => {
+  const add = (subject: string) => api(page, "POST", "/intake", { channel: "phone", subject, participants: ["Mara Ellison"] });
+  const first = await add("Assess me first");
+  await add("Assess me second");
+  await page.goto(`/intake/${first.id}`);
+  const list = page.getByRole("navigation", { name: "Messages" });
+  const steps = page.getByRole("region", { name: "Assess this message" });
+  await expect(list).toContainText("Assess me first");
+  await expect(steps.getByRole("button", { name: "Create matter" })).toHaveCount(0);
+
+  await steps.getByRole("button", { name: "Choose client" }).click();
+  await dialog(page).getByLabel(/^Client/).selectOption({ label: "Thornbury Joinery (synthetic)" });
+  await dialog(page).getByRole("button", { name: "Confirm client" }).click();
+  await expect(steps.getByRole("button", { name: "Create matter" })).toBeVisible();
+  await expect(list).toContainText("Assess me first"); // Knowing the client is not a decision.
+
+  await steps.getByRole("button", { name: "No action needed" }).click();
+  await expect(list).not.toContainText("Assess me first");
+  await expect(page.getByRole("link", { name: /^Next to assess/ })).toBeVisible();
+  await page.getByRole("button", { name: "Assessed", exact: true }).click();
+  await expect(list).toContainText("Assess me first");
+  await expect(list).not.toContainText("Assess me second");
+
+  await page.getByRole("button", { name: "Assess again" }).click();
+  await expect(steps).toBeVisible();
+  await page.getByRole("button", { name: "To assess", exact: true }).click();
+  await expect(list).toContainText("Assess me first");
+});

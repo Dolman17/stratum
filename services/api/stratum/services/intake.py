@@ -10,6 +10,25 @@ from ..context import Ctx
 from ..errors import conflict
 from . import ingestion, workflow
 
+TO_ASSESS = ("new", "triaged")  # Nobody has decided yet what happens with the thread: a matter, a reply, or nothing more.
+
+
+def settle(ctx: Ctx, email: m.Email, without: m.OutboundDraft | None = None) -> None:
+    """Put a thread back among those to assess when the matter or reply that settled it is gone."""
+    if email.status not in ("linked", "draft"):
+        return
+    ctx.db.flush()
+    D = m.OutboundDraft
+    drafts = select(D.id).where(D.email_id == email.id, D.archived_at.is_(None), D.status != "sent")
+    if without:
+        drafts = drafts.where(D.id != without.id)
+    if ctx.db.scalar(select(m.MatterEmail.id).where(m.MatterEmail.email_id == email.id).limit(1)):
+        email.status = "linked"
+    elif ctx.db.scalar(drafts.limit(1)):
+        email.status = "draft"
+    else:
+        email.status = "triaged"
+
 
 def sources_of(ctx: Ctx, email: m.Email) -> list[m.Source]:
     V, M, A = m.SourceVersion, m.EmailMessage, m.Attachment
@@ -68,6 +87,7 @@ def unlink(ctx: Ctx, email: m.Email, matter: m.Matter) -> None:
         ctx.db.delete(row)
     for link_row in ctx.db.scalars(select(m.MatterSource).where(m.MatterSource.matter_id == matter.id, m.MatterSource.source_id.in_(ids))):
         ctx.db.delete(link_row)
+    settle(ctx, email)
     ctx.db.flush()
 
 

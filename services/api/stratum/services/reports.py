@@ -15,6 +15,7 @@ from ..events import emit
 from ..jobs import job, notify
 from . import meetings
 from .clock import day_bounds, today
+from .intake import TO_ASSESS
 
 RANK = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
 
@@ -104,7 +105,7 @@ def my_day(ctx: Ctx, day: date) -> dict[str, Any]:
                for a in ctx.all(m.Advice, m.Advice.status.in_(("research", "draft")), m.Advice.archived_at.is_(None), limit=30)]  # fmt: skip
     ours = [{"kind": "commitment", "id": str(c.id), "version": c.version, "title": c.text[:300], "due_at": _iso(c.due_at), **who(c)}
             for c in ctx.all(m.Commitment, m.Commitment.direction == "ours", m.Commitment.state == "open", m.Commitment.archived_at.is_(None))]  # fmt: skip
-    intake = ctx.db.scalar(ctx.scope(select(func.count()).select_from(m.Email).where(m.Email.status == "new", m.Email.archived_at.is_(None)), m.Email)) or 0
+    intake = ctx.db.scalar(ctx.scope(select(func.count()).select_from(m.Email).where(m.Email.status.in_(TO_ASSESS), m.Email.archived_at.is_(None)), m.Email)) or 0
     approvals = ctx.db.scalar(select(func.count()).select_from(m.Approval).where(m.Approval.status == "pending", m.Approval.expires_at > m.now())) if ctx.is_owner else 0
     return {"date": day.isoformat(), "agenda": agenda, "priorities": priorities, "waiting": waiting, "drafts": drafts, "commitments": ours, "new_intake": intake, "pending_approvals": approvals or 0,
             "tomorrow": after, "clashes": _clashes([*agenda, *after]), "to_prepare": _to_prepare(ctx, start, soon, who)}  # fmt: skip
